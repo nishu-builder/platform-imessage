@@ -16,7 +16,7 @@ An unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platf
 
 ## How it works
 
-`scripts/beeper-fork` copies the Beeper Nightly on your Mac to `~/Applications/Beeper Fork Test.app`, swaps in this library, and makes three small edits to the copy's code. This repo contains no Beeper app code to download, and your installed Beeper is never changed.
+`scripts/beeper-fork` copies the Beeper Nightly on your Mac to `~/Applications/Beeper Fork Test.app`, swaps in this library, and makes three small edits to the copy's code. This repo doesn't include the Beeper app, and your installed Beeper is never changed.
 
 The copy keeps its data in `~/Library/Application Support/BeeperForkTest`, so it needs its own sign-in and permissions. Beeper treats it as another device.
 
