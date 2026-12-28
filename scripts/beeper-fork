@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Builds "Beeper Fork Test.app", a copy of Beeper Nightly that uses this checkout's iMessage library.
+
+    yarn build:swift && scripts/beeper-fork
+
+Never changes Beeper Nightly itself. The copy has its own bundle ID, data folder and logs, and
+is signed with your Apple Development certificate, so it needs its own sign-in and permissions.
+Quit Beeper before opening it: two copies would both control Messages.
+"""
+import hashlib
+import json
+import os
+import platform
+import plistlib
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SOURCE = Path("/Applications/Beeper Nightly.app")
+DEST = Path.home() / "Applications/Beeper Fork Test.app"
+DATA = Path.home() / "Library/Application Support/BeeperForkTest"
+BUNDLE_ID = "com.nishu-builder.beeper-fork-test"
+ARCH = "darwin-arm64" if platform.machine() == "arm64" else "darwin-x64"
+MODULE = f"build/platform-imessage/{ARCH}/IMessage.node"
+
+# Only Beeper's own certificate can grant these.
+RESTRICTED_ENTITLEMENTS = {
+    "com.apple.application-identifier",
+    "com.apple.developer.aps-environment",
+    "com.apple.developer.team-identifier",
+    "com.apple.developer.usernotifications.communication",
+    "keychain-access-groups",
+}
+
+# (file prefix, original, replacement, expected count). Replacements are padded to the original
+# length, so nothing else in the archive moves. Beeper builds name their files and variables
+# differently, so a count that doesn't match stops the build instead of guessing.
+PATCHES = [
+    # Allow captions on iMessage attachments.
+    ("build/main/pas-", "caption:U.Unsupported", "caption:2", 5),
+    ("build/renderer/App-", "caption:k0.Unsupported", "caption:2", 5),
+    # Pass the caption to the library, as src/api.ts does.
+    ("build/main/pas-",
+     "return t.fileBuffer?await this.sendFileFromBuffer(e,t.fileBuffer,t.fileName,r):"
+     "t.filePath?await this.sendFileFromFilePath(e,t.filePath,r):"
+     "wS(await this.swiftPlatformAPI.sendMessage(e,t.text,void 0,r))",
+     "let p=this.swiftPlatformAPI;return wS(await(t.fileBuffer?"
+     "p.sendFileFromBuffer(e,t.fileBuffer,t.fileName,r,t.text):p.sendMessage(e,t.text,t.filePath,r)))", 1),
+    # Leave beeper:// links to the real app.
+    ("build/main/app-", "f.setAsDefaultProtocolClient(V.slice(0,-3))", "void 0", 1),
+]
+
+
+def run(*args):
+    result = subprocess.run([str(a) for a in args], capture_output=True)
+    if result.returncode:
+        sys.exit(f"{args[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def files_in(directory, prefix=""):
+    for name, entry in directory["files"].items():
+        if "files" in entry:
+            yield from files_in(entry, f"{prefix}{name}/")
+        else:
+            yield prefix + name, entry
+
+
+def patch_archive(path):
+    data = bytearray(path.read_bytes())
+    header_size, _, json_size = struct.unpack_from("<III", data, 4)
+    header = json.loads(data[16:16 + json_size])
+    base = 8 + header_size
+    entries = dict(files_in(header))
+    for prefix in dict.fromkeys(p[0] for p in PATCHES):
+        names = [n for n, e in entries.items() if n.startswith(prefix) and n.endswith((".js", ".mjs")) and not e.get("unpacked")]
+        patches = [p[1:] for p in PATCHES if p[0] == prefix]
+        matches = [n for n in names if patches[0][0].encode() in data[base + int(entries[n]["offset"]):][:entries[n]["size"]]]
+        if len(matches) != 1:
+            sys.exit(f"This Beeper version is different: found {len(matches)} files to patch for {prefix}*")
+        entry = entries[matches[0]]
+        start = base + int(entry["offset"])
+        content = bytes(data[start:start + entry["size"]])
+        for old, new, count in patches:
+            if content.count(old.encode()) != count:
+                sys.exit(f"This Beeper version is different: expected {count} of {old[:50]!r} in {matches[0]}, found {content.count(old.encode())}")
+            assert len(new) <= len(old)
+            content = content.replace(old.encode(), new.ljust(len(old)).encode())
+        data[start:start + entry["size"]] = content
+        block = entry["integrity"]["blockSize"]
+        entry["integrity"]["hash"] = hashlib.sha256(content).hexdigest()
+        entry["integrity"]["blocks"] = [hashlib.sha256(content[i:i + block]).hexdigest() for i in range(0, len(content), block)]
+    new_header = json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode()
+    if len(new_header) != json_size:
+        sys.exit("The archive's header changed size")
+    data[16:16 + json_size] = new_header
+    path.write_bytes(data)
+
+
+def signing_identity():
+    for line in run("security", "find-identity", "-v", "-p", "codesigning").decode().splitlines():
+        if "Apple Development" in line:
+            return line.split()[1]
+    sys.exit("No Apple Development certificate. Add one in Xcode > Settings > Accounts.")
+
+
+def main():
+    module = REPO / "binaries" / ARCH / "IMessage.node"
+    if not module.exists():
+        sys.exit("Build the library first: yarn build:swift")
+    if not SOURCE.exists():
+        sys.exit(f"{SOURCE} isn't installed")
+    if subprocess.run(["pgrep", "-f", f"{DEST}/Contents/MacOS/"], capture_output=True).returncode == 0:
+        sys.exit(f"Quit {DEST.stem} first")
+    identity = signing_identity()
+
+    DEST.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DEST.parent, prefix=".beeper-fork-") as staging:
+        app = Path(staging) / DEST.name
+        run("ditto", SOURCE, app)
+        entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", app))
+        entitlements_path = Path(staging) / "entitlements.plist"
+        entitlements_path.write_bytes(plistlib.dumps({k: v for k, v in entitlements.items() if k not in RESTRICTED_ENTITLEMENTS}))
+
+        resources = app / "Contents/Resources"
+        patch_archive(resources / "app.asar")
+        installed_module = resources / "app.asar.unpacked" / MODULE
+        if not installed_module.exists():
+            sys.exit(f"This Beeper version is different: no {MODULE}")
+        shutil.copyfile(module, installed_module)
+
+        info_path = app / "Contents/Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        version = info["CFBundleShortVersionString"]
+        info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleName=DEST.stem, CFBundleDisplayName=DEST.stem)
+        info.pop("CFBundleURLTypes", None)
+        info.setdefault("LSEnvironment", {}).update(
+            BEEPER_USER_DATA_DIR=str(DATA),
+            IMESSAGE_LOGGING_DIR_PATH=str(DATA / "logs"),
+        )
+        info_path.write_bytes(plistlib.dumps(info))
+        (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
+
+        run("codesign", "--force", "--options", "runtime", "--sign", identity, installed_module)
+        run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements_path, "--sign", identity, app)
+        run("codesign", "--verify", "--deep", "--strict", app)
+
+        (DATA / "logs").mkdir(parents=True, exist_ok=True)
+        if DEST.exists():
+            os.rename(DEST, Path(staging) / "previous.app")
+        os.rename(app, DEST)
+    print(f"Built {DEST} from Beeper Nightly {version}")
+
+
+main()
