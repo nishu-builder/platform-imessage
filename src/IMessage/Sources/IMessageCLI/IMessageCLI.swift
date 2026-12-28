@@ -793,17 +793,18 @@ private let commandDefinitions: [CommandDefinition] = [
     CommandDefinition(
         name: "send-file",
         category: .message,
-        summary: "Send a file attachment to a chat.",
-        usage: ["send-file CHAT_ID FILE"],
-        examples: ["send-file any;-;sjobs@apple.com ./image.png"],
+        summary: "Send a file attachment to a chat, with an optional caption.",
+        usage: ["send-file CHAT_ID FILE [CAPTION]"],
+        examples: ["send-file any;-;sjobs@apple.com ./image.png", "send-file any;-;sjobs@apple.com ./image.png \"look at this\""],
         notes: [threadIDAliasNote],
         requiredAuthorization: mutatingAuth
     ) { args, context in
-        try requireExactArgs(context.command, args, 2)
+        try requireMinArgs(context.command, args, 2)
         let filePath = absolutePath(args[1])
-        try await context.invoke(args: [args[0], ["filePath": filePath]]) { api in
+        let caption = args.count > 2 ? try joinText(context.command, args, startIndex: 2) : nil
+        try await context.invoke(args: [args[0], ["filePath": filePath, "text": caption].compactMapValues { $0 }]) { api in
             let threadID = try await resolveThreadIDAlias(args[0], api: api)
-            let result = try await api.sendMessage(threadID: threadID, text: nil, filePath: filePath, quotedMessageID: nil)
+            let result = try await api.sendMessage(threadID: threadID, text: caption, filePath: filePath, quotedMessageID: nil)
             return try encodeJSON(result.jsonValue)
         }
     },

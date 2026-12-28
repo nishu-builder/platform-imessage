@@ -285,6 +285,8 @@ public final class PlatformAPI {
             throw ErrorMessage("File does not exist: \(filePath)")
         }
 
+        // With a file, the text is its caption. A blank one means there's no caption.
+        let text = filePath != nil && text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : text
         let threadID = try originalThreadID(for: publicThreadID)
 
         if threadID.hasPrefix("SMS;-;"), threadID.contains("@") {
@@ -310,16 +312,17 @@ public final class PlatformAPI {
                 expectedLinkedMessageID: quotedMessageID,
                 text: text,
                 lastRowID: lastRowID,
-                timeout: messageSendTimeout
+                timeout: messageSendTimeout,
+                includeAllParts: filePath != nil && text != nil
             )
         }
     }
 
-    public func sendFileFromBuffer(threadID publicThreadID: String, fileBuffer: Data, fileName: String?, quotedMessageID: String?) async throws -> PlatformSDK.MessageSendResult {
+    public func sendFileFromBuffer(threadID publicThreadID: String, fileBuffer: Data, fileName: String?, quotedMessageID: String?, caption: String? = nil) async throws -> PlatformSDK.MessageSendResult {
         let filePath = try await Task.detached(priority: .userInitiated) {
             try Self.writeTemporaryAttachmentFile(data: fileBuffer, fileName: fileName)
         }.value
-        return try await sendMessage(threadID: publicThreadID, text: nil, filePath: filePath, quotedMessageID: quotedMessageID)
+        return try await sendMessage(threadID: publicThreadID, text: caption, filePath: filePath, quotedMessageID: quotedMessageID)
     }
 
     public func editMessage(threadID publicThreadID: String, messageID: String, content text: String?) async throws {
@@ -925,7 +928,8 @@ public final class PlatformAPI {
         text: String?,
         lastRowID: Int,
         timeout: TimeInterval,
-        reactionsOnly: Bool = false
+        reactionsOnly: Bool = false,
+        includeAllParts: Bool = false
     ) async throws -> PlatformSDK.MessageSendResult {
         let sentMessageIDs = try await waitForSentMessageIDs(
             threadID: threadID,
@@ -934,7 +938,7 @@ public final class PlatformAPI {
             timeout: timeout,
             reactionsOnly: reactionsOnly
         )
-        let messages = try await sentMessages(sentMessageIDs)
+        let messages = try await sentMessages(sentMessageIDs, includeAllParts: includeAllParts)
         validateLinkedMessageIDs(messages, expectedLinkedMessageID: expectedLinkedMessageID)
         return .messages(messages)
     }
@@ -989,7 +993,7 @@ public final class PlatformAPI {
         return isSame
     }
 
-    private func sentMessages(_ sentMessageIDs: [(rowID: Int, guid: String)]) async throws -> [PlatformSDK.Message] {
+    private func sentMessages(_ sentMessageIDs: [(rowID: Int, guid: String)], includeAllParts: Bool = false) async throws -> [PlatformSDK.Message] {
         try await runDBQuery { db, currentUser, accountID in
             var messages = [PlatformSDK.Message]()
             for sentMessageID in sentMessageIDs {
@@ -1003,7 +1007,9 @@ public final class PlatformAPI {
                     currentUserID: currentUser.id,
                     accountID: accountID
                 )
-                if let message = mapped.first(where: { $0.id == sentMessageID.guid }) ?? mapped.first {
+                if includeAllParts { // a captioned file maps to a file message and a text message
+                    messages.append(contentsOf: mapped)
+                } else if let message = mapped.first(where: { $0.id == sentMessageID.guid }) ?? mapped.first {
                     messages.append(message)
                 }
             }

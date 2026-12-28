@@ -337,11 +337,11 @@ export default class AppleiMessage implements PlatformAPI {
     }
   }
 
-  private sendFileFromFilePath = async (threadID: ThreadID, filePath: string, quotedMessageID?: MessageID): Promise<boolean | Message[]> =>
-    parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendMessage(threadID, undefined, filePath, quotedMessageID))
+  private sendFileFromFilePath = async (threadID: ThreadID, filePath: string, quotedMessageID?: MessageID, caption?: string): Promise<boolean | Message[]> =>
+    parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendMessage(threadID, caption, filePath, quotedMessageID))
 
-  private sendFileFromBuffer = async (threadID: ThreadID, fileBuffer: Buffer, fileName?: string, quotedMessageID?: string): Promise<boolean | Message[]> =>
-    parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendFileFromBuffer(threadID, fileBuffer, fileName, quotedMessageID))
+  private sendFileFromBuffer = async (threadID: ThreadID, fileBuffer: Buffer, fileName?: string, quotedMessageID?: string, caption?: string): Promise<boolean | Message[]> =>
+    parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendFileFromBuffer(threadID, fileBuffer, fileName, quotedMessageID, caption))
 
   private sendingMessagesCount = 0
 
@@ -369,10 +369,10 @@ export default class AppleiMessage implements PlatformAPI {
       this.sendingMessagesCount++
       const { quotedMessageID } = options
       if (content.fileBuffer) {
-        return await this.sendFileFromBuffer(hashedThreadID, content.fileBuffer, content.fileName, quotedMessageID)
+        return await this.sendFileFromBuffer(hashedThreadID, content.fileBuffer, content.fileName, quotedMessageID, content.text)
       }
       if (content.filePath) {
-        return await this.sendFileFromFilePath(hashedThreadID, content.filePath, quotedMessageID)
+        return await this.sendFileFromFilePath(hashedThreadID, content.filePath, quotedMessageID, content.text)
       }
       return parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendMessage(hashedThreadID, content.text, undefined, quotedMessageID))
     } finally {

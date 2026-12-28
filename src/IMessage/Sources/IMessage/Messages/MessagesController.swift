@@ -1851,11 +1851,11 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
             let replyAction = try messageAction(messageCell: $0, action: .reply)
             try replyAction()
             let messageField = try await elements.messageBodyField
-            if let text {
+            if let filePath {
+                try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath, caption: text)
+            } else if let text {
                 try await assignToMessageField(messageField, text: text)
                 try await sendMessageInField(messageField)
-            } else if let filePath {
-                try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath)
             }
         }
     }
@@ -1867,7 +1867,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
 
         if !Defaults.disableOSAFastPath, !Preferences.useSecondaryMessagesInstance, let threadID, quotedMessage == nil { // fast path using OSA
             do {
-                if let text {
+                if let text, filePath == nil {
                     if !text.contains("@"), !text.containsLink { // no mentions and no links
                         // skipping the deeplink and thread ID check is safe since we're simply clearing the textfield.
                         // there are two possible scenarios:
@@ -1878,7 +1878,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                         try OSA.send(threadID: threadID, text: text)
                         return
                     }
-                } else if let filePath {
+                } else if let filePath, text == nil {
                     // we don't always use OSA for files bc send file is randomly unreliable
                     if !isMontereyOrUp { // messages.app in big sur doesn't correctly paste the file
                         // safe for the same reasons as the message above
@@ -1908,9 +1908,9 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                 overlay: quotedMessage.overlay
             )
         } else if let threadID {
-            deepLink = try MessagesDeepLink(threadID: threadID, body: text)
+            deepLink = try MessagesDeepLink(threadID: threadID, body: filePath == nil ? text : nil)
         } else if let addresses {
-            deepLink = MessagesDeepLink.addresses(addresses, body: text)
+            deepLink = MessagesDeepLink.addresses(addresses, body: filePath == nil ? text : nil)
         } else {
             throw ErrorMessage("not implemented")
         }
@@ -1942,13 +1942,13 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                 }
 
                 let messageField = try await elements.messageBodyField
-                if let text {
+                if let filePath {
+                    try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath, caption: text)
+                } else if let text {
                     if quotedMessage != nil { // text has to be manually assigned when quoted since ?body in deep link doesn't take any effect
                         try await assignToMessageField(messageField, text: text)
                     }
                     try await sendMessageInField(messageField)
-                } else if let filePath {
-                    try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath)
                 }
             }
         }
@@ -1998,7 +1998,28 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
     }
     #endif
 
-    func pasteFileInBodyFieldAndSend(_ messageField: Accessibility.Element, filePath: String) async throws {
+    /// Pastes `caption` after the file that was just pasted, so both go out as one message.
+    /// Assigning the field's value instead would replace the file.
+    private func pasteCaption(_ caption: String, after file: Accessibility.Element) async throws -> Accessibility.Element {
+        var messageField = file
+        try await focusMessageField(messageField)
+        let pasteboard = NSPasteboard.general
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        pasteboard.setString(caption, forType: .string)
+        try keyPresser.commandV()
+        try await retry(withTimeout: 2, interval: 0.05) { () async throws in
+            guard let value = try? messageFieldValue(messageField) else {
+                messageField = try await elements.messageBodyField
+                throw ErrorMessage("cannot read the message field")
+            }
+            guard fieldHoldsFileAndCaption(value, caption: caption) else {
+                throw ErrorMessage("caption was not pasted: length=\(value.count) expected=\(caption.count)")
+            }
+        }
+        return messageField
+    }
+
+    func pasteFileInBodyFieldAndSend(_ messageField: Accessibility.Element, filePath: String, caption: String? = nil) async throws {
         let fileURL = URL(fileURLWithPath: filePath)
         let initialMessageField = messageField
         var messageField = messageField
@@ -2043,6 +2064,15 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                 ]
                 log.error("\(parts.joined(separator: " "))")
                 throw error
+            }
+            if let caption {
+                do {
+                    messageField = try await pasteCaption(caption, after: messageField)
+                } catch {
+                    // Don't leave the file behind as a draft, or send it without its caption.
+                    try? messageField.value(assign: "")
+                    throw error
+                }
             }
             try await sendMessageInField(messageField, canPressAgain: false)
         }
@@ -2397,6 +2427,15 @@ extension MessagesController {
             ncTokens.forEach { NotificationCenter.default.removeObserver($0) }
         }
     }
+}
+
+/// Whether the message field holds a pasted file followed by its caption.
+/// Mentions can resolve to a shorter name, so each "@" allows one missing character.
+func fieldHoldsFileAndCaption(_ value: String, caption: String) -> Bool {
+    guard let file = value.firstIndex(of: "\u{FFFC}") else { return false }
+    let text = value[value.index(after: file)...].trimmingCharacters(in: .whitespacesAndNewlines)
+    let expected = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+    return !text.isEmpty && text.count >= expected.count - expected.filter { $0 == "@" }.count
 }
 
 private extension String {

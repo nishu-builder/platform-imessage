@@ -61,6 +61,7 @@ export declare class NativePlatformAPI {
     fileBuffer: Buffer,
     fileName?: string,
     quotedMessageID?: string,
+    caption?: string,
   ) => Promise<string>
 
   editMessage: (threadID: ThreadID, messageID: MessageID, content: string | undefined) => Promise<void>

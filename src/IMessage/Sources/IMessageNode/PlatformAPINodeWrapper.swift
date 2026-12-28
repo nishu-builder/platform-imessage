@@ -111,8 +111,8 @@ import PlatformSDK
         return try encodeJSON(result.jsonValue)
     }
 
-    @NodeMethod func sendFileFromBuffer(threadID: String, fileBuffer: Data, fileName: String?, quotedMessageID: String?) async throws -> String {
-        let result = try await api.sendFileFromBuffer(threadID: threadID, fileBuffer: fileBuffer, fileName: fileName, quotedMessageID: quotedMessageID)
+    @NodeMethod func sendFileFromBuffer(threadID: String, fileBuffer: Data, fileName: String?, quotedMessageID: String?, caption: String?) async throws -> String {
+        let result = try await api.sendFileFromBuffer(threadID: threadID, fileBuffer: fileBuffer, fileName: fileName, quotedMessageID: quotedMessageID, caption: caption)
         return try encodeJSON(result.jsonValue)
     }
 
