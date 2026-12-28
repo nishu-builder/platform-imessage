@@ -2084,6 +2084,11 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
     }
 
     private let manualActivationState = Protected(ManualActivationState())
+    /// Whether work nobody asked for can use Messages without getting in someone's way.
+    var canWorkInBackground: Bool {
+        !messagesIsManuallyActivated && !Self.isScreenLocked
+    }
+
     private var messagesIsManuallyActivated: Bool {
         manualActivationState.read().messagesIsManuallyActivated
     }

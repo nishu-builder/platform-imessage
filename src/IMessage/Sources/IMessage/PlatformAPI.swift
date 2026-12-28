@@ -35,6 +35,8 @@ public final class PlatformAPI {
     private let dndUserIDs = Protected(Set<String>())
     private typealias QueuedReadReceipt = (id: UUID, task: Task<Void, Error>)
     private let queuedReadReceipts = Protected<[String: QueuedReadReceipt]>([:])
+    /// Messages whose photo couldn't be fetched, so opening their chat doesn't keep trying.
+    let unavailablePhotoMessageIDs = Protected(Set<String>())
 
     private static let selectedThreadActivityState = Protected(SelectedThreadActivitySelection())
     let hasBeenDisposed = Protected(false)
@@ -582,13 +584,18 @@ public final class PlatformAPI {
         let threadID = try originalThreadID(for: reference.threadID)
         try await withMessagesController { try await $0.loadAttachment(threadID: threadID, messageID: reference.messageID) }
 
+        try await sendLoadedAttachment(threadID: reference.threadID, messageID: reference.messageID)
+    }
+
+    /// Waits for a requested attachment to arrive, then updates its message.
+    func sendLoadedAttachment(threadID: String, messageID: String) async throws {
         let loadedMessage = try await waitForLoadedAttachment(
-            threadID: reference.threadID,
-            messageID: reference.messageID,
+            threadID: threadID,
+            messageID: messageID,
             timeout: loadAttachmentTimeout
         )
         try await EventWatcherLifecycle.shared.sendEvents([
-            .updateMessages(threadID: reference.threadID, patches: [loadedMessage.jsonObject])
+            .updateMessages(threadID: threadID, patches: [loadedMessage.jsonObject])
         ])
     }
 
@@ -661,10 +668,22 @@ public final class PlatformAPI {
             return
         }
 
+        let threadID = try originalThreadID(for: publicThreadID)
+
+        if Defaults.loadMissingPhotos {
+            MessagesControllerAutomationLane.escapingTask { [weak self] in
+                do {
+                    try await self?.loadMissingPhotos(threadID: threadID, publicThreadID: publicThreadID) {
+                        Self.selectedThreadActivityState.read().requestID == requestID
+                    }
+                } catch {
+                    platformLog.error("failed to look for missing photos: \(error)")
+                }
+            }
+        }
+
         guard Defaults.watchThreadActivity,
               !Preferences.enabledExperiments.contains("no_watch_thread") else { return }
-
-        let threadID = try originalThreadID(for: publicThreadID)
 
         let singleParticipantID = singleParticipantAddress(threadID)
         let hashedThreadID = Hasher.thread.tokenizeRemembering(pii: threadID)

@@ -25,6 +25,8 @@ enum DefaultsKeys {
 
     /** whether to respect calls to `onThreadSelected` for thread activity observation */
     static let watchThreadActivity = "BEEPWatchThreadActivity"
+    /** whether opening a chat fetches its latest photos that are only in iCloud */
+    static let loadMissingPhotos = "BEEPLoadMissingPhotos"
     /** whether to continuously poll "activity status" (typing indicator, dnd banner) */
     static let pollActivityStatus = "BEEPPollActivityStatus"
 
@@ -110,6 +112,7 @@ enum Defaults {
             DefaultsKeys.dockSuppression: true,
 
             DefaultsKeys.watchThreadActivity: true,
+            DefaultsKeys.loadMissingPhotos: true,
             DefaultsKeys.pollActivityStatus: true,
 
             DefaultsKeys.misfirePrevention: true,
