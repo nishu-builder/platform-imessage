@@ -136,7 +136,8 @@ def main():
         info_path = app / "Contents/Info.plist"
         info = plistlib.loads(info_path.read_bytes())
         version = info["CFBundleShortVersionString"]
-        info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleName=DEST.stem, CFBundleDisplayName=DEST.stem)
+        # Electron finds its helper apps by CFBundleName, so that has to stay.
+        info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleDisplayName=DEST.stem)
         info.pop("CFBundleURLTypes", None)
         info.setdefault("LSEnvironment", {}).update(
             BEEPER_USER_DATA_DIR=str(DATA),
