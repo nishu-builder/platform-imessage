@@ -1,5 +1,7 @@
 # platform-imessage
 
+> **This is an unofficial fork** that improves iMessage in Beeper Desktop: photos and their text go out as one message, and photos that are only in iCloud load when you open a chat. To use it, see [FORK.md](./FORK.md).
+
 A standalone Swift library and CLI that lets you and your agents send/receive messages and fully automate iMessage locally on your Mac.
 
 Reads `chat.db` and works with automation and accessibility APIs – similar to [Codex Computer Use](https://learn.chatgpt.com/docs/computer-use) but surgical and faster. Designed to run with the normal macOS security model ([System Integrity Protection (SIP)](https://en.wikipedia.org/wiki/System_Integrity_Protection) enabled) since it does not hook into low-level private APIs or make any network calls. Uses your Apple ID logged in to Messages.app. ~95% feature parity on macOS Tahoe.

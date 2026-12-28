@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Builds "Beeper Fork Test.app", a copy of Beeper Nightly that uses this checkout's iMessage library.
 
-    yarn build:swift && scripts/beeper-fork
+    scripts/beeper-fork --check   # only check that the installed Nightly is compatible
+    scripts/beeper-fork           # build the copy; build the library first, see FORK.md
 
 Never changes Beeper Nightly itself. The copy has its own bundle ID, data folder and logs, and
 is signed with your Apple Development certificate, so it needs its own sign-in and permissions.
@@ -12,6 +13,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -36,22 +38,30 @@ RESTRICTED_ENTITLEMENTS = {
     "keychain-access-groups",
 }
 
-# (file prefix, original, replacement, expected count). Replacements are padded to the original
-# length, so nothing else in the archive moves. Beeper builds name their files and variables
-# differently, so a count that doesn't match stops the build instead of guessing.
+# Beeper renames its variables in every build, so these match the shape of the code. A replacement
+# is padded to the original length, so nothing else in the archive moves. Anything that isn't found
+# exactly as often as expected stops the build instead of guessing.
+NAME = rb"[\w$]+"
+CAPTION_OFF = re.compile(rb"caption:" + NAME + rb"\.Unsupported")
+
+
+def allow_captions(match):
+    table, count = CAPTION_OFF.subn(lambda m: b"caption:2".ljust(len(m[0])), match[0])  # 2 is FullySupported
+    return table if count == 5 else None  # file, image, audio, video and GIF
+
+
 PATCHES = [
-    # Allow captions on iMessage attachments.
-    ("build/main/pas-", "caption:U.Unsupported", "caption:2", 5),
-    ("build/renderer/App-", "caption:k0.Unsupported", "caption:2", 5),
-    # Pass the caption to the library, as src/api.ts does.
-    ("build/main/pas-",
-     "return t.fileBuffer?await this.sendFileFromBuffer(e,t.fileBuffer,t.fileName,r):"
-     "t.filePath?await this.sendFileFromFilePath(e,t.filePath,r):"
-     "wS(await this.swiftPlatformAPI.sendMessage(e,t.text,void 0,r))",
-     "let p=this.swiftPlatformAPI;return wS(await(t.fileBuffer?"
-     "p.sendFileFromBuffer(e,t.fileBuffer,t.fileName,r,t.text):p.sendMessage(e,t.text,t.filePath,r)))", 1),
-    # Leave beeper:// links to the real app.
-    ("build/main/app-", "f.setAsDefaultProtocolClient(V.slice(0,-3))", "void 0", 1),
+    ("allow captions on iMessage attachments", 2,  # the main process and the window each have a copy
+     re.compile(rb"\{edit_max_age:900,edit_max_count:5,.{0,2000}?typing_notifications:", re.S), allow_captions),
+    ("pass the caption to the library, as src/api.ts does", 1,
+     re.compile(rb"return (?P<content>NAME)\.fileBuffer\?await this\.sendFileFromBuffer\((?P<chat>NAME),(?P=content)\.fileBuffer,(?P=content)\.fileName,(?P<reply>NAME)\):"
+                rb"(?P=content)\.filePath\?await this\.sendFileFromFilePath\((?P=chat),(?P=content)\.filePath,(?P=reply)\):"
+                rb"(?P<parse>NAME)\(await this\.swiftPlatformAPI\.sendMessage\((?P=chat),(?P=content)\.text,void 0,(?P=reply)\)\)".replace(b"NAME", NAME)),
+     lambda m: b"let $p=this.swiftPlatformAPI;return %(parse)s(await(%(content)s.fileBuffer?"
+               b"$p.sendFileFromBuffer(%(chat)s,%(content)s.fileBuffer,%(content)s.fileName,%(reply)s,%(content)s.text):"
+               b"$p.sendMessage(%(chat)s,%(content)s.text,%(content)s.filePath,%(reply)s)))" % {k.encode(): v for k, v in m.groupdict().items()}),
+    ("leave beeper:// links to the real app", 1,
+     re.compile(NAME + rb"\.setAsDefaultProtocolClient\(" + NAME + rb"\.slice\(0,-3\)\)"), lambda m: b"void 0"),
 ]
 
 
@@ -70,26 +80,46 @@ def files_in(directory, prefix=""):
             yield prefix + name, entry
 
 
-def patch_archive(path):
-    data = bytearray(path.read_bytes())
+def patch_archive(data, library_version):
+    """Patches the bytes of Beeper's app.asar in place."""
     header_size, _, json_size = struct.unpack_from("<III", data, 4)
     header = json.loads(data[16:16 + json_size])
     base = 8 + header_size
-    entries = dict(files_in(header))
-    for prefix in dict.fromkeys(p[0] for p in PATCHES):
-        names = [n for n, e in entries.items() if n.startswith(prefix) and n.endswith((".js", ".mjs")) and not e.get("unpacked")]
-        patches = [p[1:] for p in PATCHES if p[0] == prefix]
-        matches = [n for n in names if patches[0][0].encode() in data[base + int(entries[n]["offset"]):][:entries[n]["size"]]]
-        if len(matches) != 1:
-            sys.exit(f"This Beeper version is different: found {len(matches)} files to patch for {prefix}*")
-        entry = entries[matches[0]]
+    entries = {name: entry for name, entry in files_in(header) if not entry.get("unpacked")}
+
+    def read(name):
+        start = base + int(entries[name]["offset"])
+        return bytes(data[start:start + entries[name]["size"]])
+
+    found = re.search(rb"Name: @beeper/platform-imessage\s+Version: (\S+)", read("build/dependencies.txt"))
+    beeper_version = found[1].decode() if found else "unknown"
+    if beeper_version != library_version:
+        sys.exit(f"Beeper Nightly uses iMessage library {beeper_version}, but this fork is based on {library_version}. "
+                 "They have to match. See \"When Nightly updates\" in FORK.md.")
+
+    scripts = {name: read(name) for name in entries if name.startswith("build/") and name.endswith((".js", ".mjs"))}
+    changed = {}
+    for description, expected, pattern, replace in PATCHES:
+        count = 0
+        for name in scripts:
+            content = changed.get(name, scripts[name])
+
+            def padded(match):
+                new = replace(match)
+                if new is None or len(new) > len(match[0]):
+                    sys.exit(f"This Beeper version is different: can't {description} in {name}")
+                return new.ljust(len(match[0]))
+
+            content, matches = pattern.subn(padded, content)
+            if matches:
+                count += matches
+                changed[name] = content
+        if count != expected:
+            sys.exit(f"This Beeper version is different: can't {description} (found {count} places, expected {expected})")
+
+    for name, content in changed.items():
+        entry = entries[name]
         start = base + int(entry["offset"])
-        content = bytes(data[start:start + entry["size"]])
-        for old, new, count in patches:
-            if content.count(old.encode()) != count:
-                sys.exit(f"This Beeper version is different: expected {count} of {old[:50]!r} in {matches[0]}, found {content.count(old.encode())}")
-            assert len(new) <= len(old)
-            content = content.replace(old.encode(), new.ljust(len(old)).encode())
         data[start:start + entry["size"]] = content
         block = entry["integrity"]["blockSize"]
         entry["integrity"]["hash"] = hashlib.sha256(content).hexdigest()
@@ -98,7 +128,7 @@ def patch_archive(path):
     if len(new_header) != json_size:
         sys.exit("The archive's header changed size")
     data[16:16 + json_size] = new_header
-    path.write_bytes(data)
+    return data
 
 
 def signing_identity():
@@ -109,11 +139,19 @@ def signing_identity():
 
 
 def main():
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__.strip())
+    if not SOURCE.exists():
+        sys.exit(f"{SOURCE} isn't installed. Get it from https://www.beeper.com/download/nightly")
+    library_version = json.loads((REPO / "package.json").read_text())["version"]
+    archive = patch_archive(bytearray((SOURCE / "Contents/Resources/app.asar").read_bytes()), library_version)
+    if sys.argv[1:] == ["--check"]:
+        print("This Beeper Nightly works with this fork.")
+        return
+
     module = REPO / "binaries" / ARCH / "IMessage.node"
     if not module.exists():
-        sys.exit("Build the library first: yarn build:swift")
-    if not SOURCE.exists():
-        sys.exit(f"{SOURCE} isn't installed")
+        sys.exit("Build the library first. See FORK.md.")
     if subprocess.run(["pgrep", "-f", f"{DEST}/Contents/MacOS/"], capture_output=True).returncode == 0:
         sys.exit(f"Quit {DEST.stem} first")
     identity = signing_identity()
@@ -127,7 +165,7 @@ def main():
         entitlements_path.write_bytes(plistlib.dumps({k: v for k, v in entitlements.items() if k not in RESTRICTED_ENTITLEMENTS}))
 
         resources = app / "Contents/Resources"
-        patch_archive(resources / "app.asar")
+        (resources / "app.asar").write_bytes(archive)
         installed_module = resources / "app.asar.unpacked" / MODULE
         if not installed_module.exists():
             sys.exit(f"This Beeper version is different: no {MODULE}")
