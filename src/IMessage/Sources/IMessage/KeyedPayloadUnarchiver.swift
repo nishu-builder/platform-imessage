@@ -17,6 +17,10 @@ private struct KeyedPayloadUnarchiver {
     private var visiting = Set<Int>()
     private var cache: [Int: Any?] = [:]
 
+    init(objects: [Any]) {
+        self.objects = objects
+    }
+
     mutating func unarchive(_ value: Any) -> Any? {
         if let uid = keyedArchiveUID(value) {
             return unarchiveObject(at: uid)
