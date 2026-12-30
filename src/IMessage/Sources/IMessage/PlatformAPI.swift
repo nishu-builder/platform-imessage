@@ -37,6 +37,7 @@ public final class PlatformAPI {
     private let queuedReadReceipts = Protected<[String: QueuedReadReceipt]>([:])
     /// Messages whose photo couldn't be fetched, so opening their chat doesn't keep trying.
     let unavailablePhotoMessageIDs = Protected(Set<String>())
+    let missingPhotos = Protected(MissingPhotos.Queue())
 
     private static let selectedThreadActivityState = Protected(SelectedThreadActivitySelection())
     let hasBeenDisposed = Protected(false)
@@ -165,7 +166,7 @@ public final class PlatformAPI {
     }
 
     public func getMessages(threadID: String, pagination: PlatformSDK.PaginationArg?) async throws -> PlatformSDK.Paginated<PlatformSDK.Message> {
-        try await runDBQuery { db, currentUser, accountID in
+        let page = try await runDBQuery { db, currentUser, accountID in
             try Self.getMessages(
                 db: db,
                 threadID: threadID,
@@ -174,6 +175,9 @@ public final class PlatformAPI {
                 accountID: accountID
             )
         }
+        // Only scrolling asks for a particular page. `onThreadSelected` covers the latest messages.
+        if pagination != nil { fetchMissingPhotos(in: page.items, publicThreadID: threadID) }
+        return page
     }
 
     public func getThread(threadID: String) async throws -> PlatformSDK.Thread? {
@@ -664,23 +668,14 @@ public final class PlatformAPI {
             guard !disposed else { throw ErrorMessage("PlatformAPI has been disposed") }
             return Self.selectedThreadActivityState.withLock { $0.begin(owner: ObjectIdentifier(self)) }
         }
+        missingPhotos.withLock { $0.select(publicThreadID, id: requestID) }
         guard let publicThreadID, !publicThreadID.isEmpty else {
             return
         }
 
         let threadID = try originalThreadID(for: publicThreadID)
 
-        if Defaults.loadMissingPhotos {
-            MessagesControllerAutomationLane.escapingTask { [weak self] in
-                do {
-                    try await self?.loadMissingPhotos(threadID: threadID, publicThreadID: publicThreadID) {
-                        Self.selectedThreadActivityState.read().requestID == requestID
-                    }
-                } catch {
-                    platformLog.error("failed to look for missing photos: \(error)")
-                }
-            }
-        }
+        fetchLatestMissingPhotos(publicThreadID: publicThreadID, selectionID: requestID)
 
         guard Defaults.watchThreadActivity,
               !Preferences.enabledExperiments.contains("no_watch_thread") else { return }
@@ -797,7 +792,7 @@ public final class PlatformAPI {
         try await disposeCachedMessagesController()
     }
 
-    private func originalThreadID(for publicThreadID: String) throws -> String {
+    func originalThreadID(for publicThreadID: String) throws -> String {
         try database.withDatabase { db in
             try Self.originalThreadID(db: db, publicThreadID)
         }
