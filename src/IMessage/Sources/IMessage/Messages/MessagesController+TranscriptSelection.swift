@@ -11,11 +11,45 @@ enum TranscriptSelectionResult: String {
     case unavailable
 }
 
+/// Something Messages draws for a message, and how many bubbles it can take up.
+/// Messages shows a few photos sent together as separate bubbles, and more of them as one stack.
+struct TranscriptRow: Equatable {
+    let matcher: MessageCellMatcher
+    var maxBubbles = 1
+}
+
+/// The matcher for each of `bubbleCount` consecutive bubbles, using the last place in `rows` where they all fit.
+func matchTranscriptRows(
+    _ rows: [TranscriptRow],
+    bubbleCount: Int,
+    matches: (_ bubble: Int, _ matcher: MessageCellMatcher) -> Bool
+) -> [MessageCellMatcher]? {
+    guard bubbleCount > 0 else { return nil }
+
+    func fit(from bubble: Int, row: Int) -> [MessageCellMatcher]? {
+        if bubble == bubbleCount { return [] }
+        guard rows.indices.contains(row) else { return nil }
+        let matcher = rows[row].matcher
+        let fitting = (bubble ..< min(bubble + rows[row].maxBubbles, bubbleCount)).prefix { matches($0, matcher) }.count
+        for count in stride(from: fitting, to: 0, by: -1) {
+            if let rest = fit(from: bubble + count, row: row + 1) {
+                return Array(repeating: matcher, count: count) + rest
+            }
+        }
+        return nil
+    }
+
+    for row in rows.indices.reversed() {
+        if let matched = fit(from: 0, row: row) { return matched }
+    }
+    return nil
+}
+
 struct TranscriptVerificationContext {
     let allowedChatGUIDList: [GUID<Chat>]
     let allowedChatGUIDs: Set<GUID<Chat>>
-    let expectedWindows: [[MessageCellMatcher]]
-    let overlayWindow: [MessageCellMatcher]?
+    let expectedWindows: [[TranscriptRow]]
+    let overlayWindow: [TranscriptRow]?
 }
 
 final class TranscriptVerificationCache {
@@ -75,21 +109,21 @@ extension MessagesController {
         let allowedList = (try? database.siblingDirectChatGUIDs(for: targetGUID, additionalIdentifiers: additionalIdentifiers)) ?? [targetGUID]
         let allowedSet = Set(allowedList)
 
-        var expectedWindows = [[MessageCellMatcher]]()
+        var expectedWindows = [[TranscriptRow]]()
         if let latest = try? database.latestRenderedMessages(in: allowedList, limit: 20) {
-            let matchers = latest.flatMap(Self.transcriptMatchers(for:))
+            let matchers = latest.flatMap(Self.transcriptRows(for:))
             if !matchers.isEmpty {
                 expectedWindows.append(matchers)
             }
         }
 
-        var overlayWindow: [MessageCellMatcher]?
+        var overlayWindow: [TranscriptRow]?
         if let messageGUID = deepLink.targetMessageGUID,
            let (targetMessage, messageChatGUID) = try? database.message(with: GUID<Message>(stringLiteral: messageGUID), withAttachments: false),
            allowedSet.contains(messageChatGUID) {
             let before = (try? database.renderedMessages(in: messageChatGUID, relativeTo: targetMessage, direction: .newestFirst, limit: 8))?.reversed() ?? []
             let after = (try? database.renderedMessages(in: messageChatGUID, relativeTo: targetMessage, direction: .oldestFirst, limit: 8)) ?? []
-            let centered = (Array(before) + [targetMessage] + after).flatMap(Self.transcriptMatchers(for:))
+            let centered = (Array(before) + [targetMessage] + after).flatMap(Self.transcriptRows(for:))
             if !centered.isEmpty {
                 expectedWindows.append(centered)
             }
@@ -97,7 +131,7 @@ extension MessagesController {
             if deepLink.targetMessageOverlay {
                 let originatorGUID = targetMessage.threadOriginatorGUID ?? targetMessage.guid
                 if let threadMessages = try? database.renderedMessagesInThread(originatorGUID: originatorGUID, in: allowedList, limit: 20) {
-                    let threadMatchers = threadMessages.flatMap(Self.transcriptMatchers(for:))
+                    let threadMatchers = threadMessages.flatMap(Self.transcriptRows(for:))
                     if !threadMatchers.isEmpty {
                         overlayWindow = threadMatchers
                     }
@@ -157,7 +191,7 @@ extension MessagesController {
         if initial == .mismatch,
            let database = try? db,
            let refreshed = try? database.latestRenderedMessages(in: context.allowedChatGUIDList, limit: 20) {
-            let refreshedMatchers = refreshed.flatMap(Self.transcriptMatchers(for:))
+            let refreshedMatchers = refreshed.flatMap(Self.transcriptRows(for:))
             if !refreshedMatchers.isEmpty, refreshedMatchers != context.expectedWindows.first {
                 return evaluateTranscriptMatch(
                     visible: visible,
@@ -172,7 +206,7 @@ extension MessagesController {
 
     private func evaluateTranscriptMatch(
         visible: [MessagesAppElements.BubbleSnapshot],
-        windows: [[MessageCellMatcher]],
+        windows: [[TranscriptRow]],
         allowedChatGUIDs: Set<GUID<Chat>>,
         cache: TranscriptVerificationCache
     ) -> TranscriptSelectionResult {
@@ -244,8 +278,8 @@ extension MessagesController {
             let afterCount = visible.count - 1 - anchorIndex
 
             for (otherGUID, otherMessage) in candidates {
-                let messageMatchers = Self.transcriptMatchers(for: otherMessage)
-                guard messageMatchers.contains(where: { MessagesAppElements.matches(visibleAnchor, matcher: $0) }) else {
+                let messageRows = Self.transcriptRows(for: otherMessage)
+                guard messageRows.contains(where: { MessagesAppElements.matches(visibleAnchor, matcher: $0.matcher) }) else {
                     continue
                 }
                 if visible.count == 1 {
@@ -257,7 +291,7 @@ extension MessagesController {
                 let after = afterCount > 0
                     ? ((try? database.renderedMessages(in: otherGUID, relativeTo: otherMessage, direction: .oldestFirst, limit: afterCount + 2)) ?? [])
                     : []
-                let otherMatchers = (Array(before) + [otherMessage] + after).flatMap(Self.transcriptMatchers(for:))
+                let otherMatchers = (Array(before) + [otherMessage] + after).flatMap(Self.transcriptRows(for:))
                 if Self.matchingSlice(of: visible, in: otherMatchers) != nil {
                     return .collided
                 }
@@ -267,40 +301,30 @@ extension MessagesController {
         }
     }
 
-    private static func transcriptMatchers(for message: Message) -> [MessageCellMatcher] {
+    static func transcriptRows(for message: Message) -> [TranscriptRow] {
         let parts = message.parts
         if parts.isEmpty {
-            return renderedParts(of: message) ?? []
+            return (renderedParts(of: message) ?? []).map { TranscriptRow(matcher: $0) }
         }
-        var result = [MessageCellMatcher]()
+        var result = [TranscriptRow]()
         for part in parts {
             let matcher = cellMatcher(for: message, part: part)
-            if matcher.kind == .attachment, result.last?.kind == .attachment {
+            if matcher.kind == .attachment, result.last?.matcher.kind == .attachment {
+                result[result.count - 1].maxBubbles += 1
                 continue
             }
-            result.append(matcher)
+            result.append(TranscriptRow(matcher: matcher))
         }
         return result
     }
 
     private static func matchingSlice(
         of visible: [MessagesAppElements.BubbleSnapshot],
-        in expected: [MessageCellMatcher]
+        in expected: [TranscriptRow]
     ) -> [MessageCellMatcher]? {
-        guard !visible.isEmpty, visible.count <= expected.count else { return nil }
-        for start in stride(from: expected.count - visible.count, through: 0, by: -1) {
-            var allMatched = true
-            for offset in 0 ..< visible.count {
-                if !MessagesAppElements.matches(visible[offset], matcher: expected[start + offset]) {
-                    allMatched = false
-                    break
-                }
-            }
-            if allMatched {
-                return Array(expected[start ..< (start + visible.count)])
-            }
+        matchTranscriptRows(expected, bubbleCount: visible.count) { bubble, matcher in
+            MessagesAppElements.matches(visible[bubble], matcher: matcher)
         }
-        return nil
     }
 
     private static func rankedIdentifyingAnchors(
