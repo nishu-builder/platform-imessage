@@ -1,9 +1,9 @@
-// Draws the copy's icon from the icon of the Beeper it's made from: swift beeper-fork-icon.swift <app> <iconset folder>
+// Draws the copy's icon around the logo of the Beeper it's made from: swift beeper-fork-icon.swift <app> <iconset folder>
 import AppKit
-import CoreImage
+import SwiftUI
 
-let size: CGFloat = 1024
-let bounds = NSRect(x: 0, y: 0, width: size, height: size)
+// Everything is drawn on a 1024-point canvas, at each size in pixels.
+let bounds = NSRect(x: 0, y: 0, width: 1024, height: 1024)
 
 func draw(pixels: Int, _ body: () -> Void) -> NSBitmapImageRep {
     let bitmap = NSBitmapImageRep(
@@ -61,32 +61,38 @@ func drawCurve(at center: NSPoint, width: CGFloat, depth: CGFloat, lineWidth: CG
     curve.stroke()
 }
 
-let beeper = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
-let original = draw(pixels: 1024) { beeper.draw(in: bounds) }
-let indigo = CIFilter(name: "CIHueAdjust", parameters: [
-    kCIInputImageKey: CIImage(bitmapImageRep: original)!, kCIInputAngleKey: 0.26,
-])!.outputImage!
+func drawIcon(logo: NSImage?, pixels: Int) {
+    // Flat, because macOS adds the light edge and the shadow itself.
+    let shape = RoundedRectangle(cornerRadius: 185, style: .continuous).path(in: CGRect(x: 100, y: 100, width: 824, height: 824))
+    let night = NSGradient(
+        starting: NSColor(red: 0.18, green: 0.06, blue: 0.45, alpha: 1),
+        ending: NSColor(red: 0.36, green: 0.13, blue: 0.74, alpha: 1)
+    )!
+    night.draw(in: NSBezierPath(cgPath: shape.cgPath), angle: 90)
+    logo?.draw(in: NSRect(x: 296, y: 257, width: 432, height: 542))
 
-let icon = NSImage(size: bounds.size)
-icon.addRepresentation(draw(pixels: 1024) {
-    NSCIImageRep(ciImage: indigo).draw(in: bounds)
+    // The details would only blur at the smallest sizes.
+    guard pixels > 32 else { return drawMoon(at: NSPoint(x: 778, y: 776), radius: 84) }
     drawMoon(at: NSPoint(x: 778, y: 786), radius: 62)
-    drawStar(at: NSPoint(x: 236, y: 730), radius: 26)
-    drawStar(at: NSPoint(x: 832, y: 590), radius: 18)
-    drawStar(at: NSPoint(x: 252, y: 424), radius: 18)
     // Asleep in the speech bubble.
     for x: CGFloat in [452, 576] { drawCurve(at: NSPoint(x: x, y: 664), width: 54, depth: 30, lineWidth: 17) }
+    guard pixels > 64 else { return }
     drawCurve(at: NSPoint(x: 514, y: 618), width: 34, depth: 20, lineWidth: 13)
     NSColor(red: 1, green: 0.58, blue: 0.76, alpha: 0.95).setFill()
     for x: CGFloat in [410, 618] { NSBezierPath(ovalIn: NSRect(x: x - 19, y: 600, width: 38, height: 22)).fill() }
-})
+    drawStar(at: NSPoint(x: 236, y: 730), radius: 26)
+    drawStar(at: NSPoint(x: 832, y: 590), radius: 18)
+    drawStar(at: NSPoint(x: 252, y: 424), radius: 18)
+}
 
+// Without it, for example if Beeper moves it, the icon is only the sleeping face.
+let logo = Bundle(path: CommandLine.arguments[1])?.image(forResource: "Icon_Assets/Image 3")
 let folder = URL(fileURLWithPath: CommandLine.arguments[2])
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 for points in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let name = "icon_\(points)x\(points)\(scale == 2 ? "@2x" : "").png"
-        let bitmap = draw(pixels: points * scale) { icon.draw(in: bounds) }
+        let bitmap = draw(pixels: points * scale) { drawIcon(logo: logo, pixels: points * scale) }
         try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appendingPathComponent(name))
     }
 }
