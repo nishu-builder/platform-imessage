@@ -811,13 +811,13 @@ private let commandDefinitions: [CommandDefinition] = [
     CommandDefinition(
         name: "reply-file",
         category: .message,
-        summary: "Reply to a specific message with a file attachment.",
-        usage: ["reply-file MESSAGE_ID FILE", "reply-file CHAT_ID MESSAGE_ID FILE"],
-        examples: ["reply-file C0FFEE12-CAFE-4BAD-8ACE-1234FACE5678 ./document.pdf", "reply-file latest-1 ./document.pdf", "reply-file +14155551234 latest ./document.pdf"],
+        summary: "Reply to a specific message with a file attachment, with an optional caption.",
+        usage: ["reply-file MESSAGE_ID FILE [CAPTION]", "reply-file CHAT_ID MESSAGE_ID FILE [CAPTION]"],
+        examples: ["reply-file C0FFEE12-CAFE-4BAD-8ACE-1234FACE5678 ./document.pdf", "reply-file latest ./image.png \"look at this\"", "reply-file latest-1 ./document.pdf", "reply-file +14155551234 latest ./document.pdf"],
         notes: [threadIDAliasNote, messageIDAliasNote],
         requiredAuthorization: mutatingAuth
     ) { args, context in
-        let parsed = try parseMessageReferenceArgs(context.command, args, trailingCount: 1)
+        let (parsed, caption) = try parseReplyFileArgs(context.command, args)
         let filePath = absolutePath(parsed.trailing[parsed.trailing.startIndex])
         try await context.invoke(args: args) { api in
             let reference = try await resolveMessageReference(
@@ -825,7 +825,7 @@ private let commandDefinitions: [CommandDefinition] = [
                 rawMessageID: parsed.rawMessageID,
                 api: api
             )
-            let result = try await api.sendMessage(threadID: reference.threadID, text: nil, filePath: filePath, quotedMessageID: reference.messageID)
+            let result = try await api.sendMessage(threadID: reference.threadID, text: caption, filePath: filePath, quotedMessageID: reference.messageID)
             return try encodeJSON(result.jsonValue)
         }
     },
@@ -1137,6 +1137,16 @@ private func parseMessageReferenceArgs(_ command: CommandDefinition, _ args: [St
         throw CLIError("\(command.name) could not parse \"\(args[0]) \(args[1])\" as CHAT_ID MESSAGE_ID. MESSAGE_ID must be a UUID or a latest alias.\n\(commandUsageSummary(command))")
     }
     throw CLIError("\(command.name) expects \(bare) or \(withChat) arguments, got \(args.count).\n\(commandUsageSummary(command))")
+}
+
+private func parseReplyFileArgs(_ command: CommandDefinition, _ args: [String]) throws -> (reference: MessageReferenceArgs, caption: String?) {
+    let hasThreadID = args.count >= 3 && parsesAsThreadIDAndMessageID(args[0], args[1])
+    let captionIndex = hasThreadID ? 3 : 2
+    guard args.count > captionIndex, hasThreadID || looksLikeMessageReferenceID(args[0]) else {
+        return (try parseMessageReferenceArgs(command, args, trailingCount: 1), nil)
+    }
+    let reference = try parseMessageReferenceArgs(command, Array(args.prefix(captionIndex)), trailingCount: 1)
+    return (reference, try joinText(command, args, startIndex: captionIndex))
 }
 
 private func parseMessageTextArgs(_ command: CommandDefinition, _ args: [String]) throws -> (rawThreadID: String?, rawMessageID: String, text: String) {

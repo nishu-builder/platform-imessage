@@ -1852,6 +1852,36 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
         }
     }
 
+    /// Whether the open reply overlay can be recognized. If not, its absence before sending says nothing.
+    private func recognizesReplyOverlay() async throws -> Bool {
+        do {
+            // The transcript can show up slightly after the field.
+            try await retry(withTimeout: 0.6, interval: 0.1) { () async throws in
+                guard await elements.openReplyTranscriptView != nil else { throw ErrorMessage("reply overlay not recognized") }
+            }
+            return true
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            log.warning("\(error), so it can't be checked before sending")
+            return false
+        }
+    }
+
+    /// Call just before pressing Return in a reply: if the overlay closed, it would send without the quote.
+    /// The field's placeholder can't tell, because Messages may not report it once the field has text.
+    private func requireReplyOverlay(clearing messageField: Accessibility.Element) async throws {
+        do {
+            try await retry(withTimeout: 0.4, interval: 0.1) { () async throws in
+                guard await elements.openReplyTranscriptView != nil else { throw ErrorMessage("The reply closed before it was sent") }
+            }
+        } catch {
+            try? messageField.value(assign: "")
+            try? await clearTypingStatus() // the field shown now, if it's a different one
+            throw error
+        }
+    }
+
     private func sendReplyWithoutOverlay(threadID: String, quotedMessage: MessageCell, text: String?, filePath: String?) async throws {
         try await withMessageCell(threadID: threadID, messageCell: quotedMessage) {
             let replyAction = try messageAction(messageCell: $0, action: .reply)
@@ -1938,8 +1968,10 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
             if quotedMessage == nil { try? await closeReplyTranscriptViewAndWait() } // needed even when opening deep link
 
             try await withActivation(openBefore: deepLink, threadID: threadID) {
+                var checksReplyOverlay = false
                 if quotedMessage != nil {
                     try await waitUntilReplyTranscriptVisible()
+                    checksReplyOverlay = try await recognizesReplyOverlay()
                 }
                 if await isComposeThreadSelected() {
                     // since this is a new thread not in contacts, it may take a while for messages app to resolve that the address is imessage and not just sms
@@ -1949,11 +1981,12 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
 
                 let messageField = try await elements.messageBodyField
                 if let filePath {
-                    try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath, caption: text)
+                    try await pasteFileInBodyFieldAndSend(messageField, filePath: filePath, caption: text, checksReplyOverlay: checksReplyOverlay)
                 } else if let text {
                     if quotedMessage != nil { // text has to be manually assigned when quoted since ?body in deep link doesn't take any effect
                         try await assignToMessageField(messageField, text: text)
                     }
+                    if checksReplyOverlay { try await requireReplyOverlay(clearing: messageField) }
                     try await sendMessageInField(messageField)
                 }
             }
@@ -2025,7 +2058,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
         return messageField
     }
 
-    func pasteFileInBodyFieldAndSend(_ messageField: Accessibility.Element, filePath: String, caption: String? = nil) async throws {
+    func pasteFileInBodyFieldAndSend(_ messageField: Accessibility.Element, filePath: String, caption: String? = nil, checksReplyOverlay: Bool = false) async throws {
         let fileURL = URL(fileURLWithPath: filePath)
         let initialMessageField = messageField
         var messageField = messageField
@@ -2080,6 +2113,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                     throw error
                 }
             }
+            if checksReplyOverlay { try await requireReplyOverlay(clearing: messageField) }
             try await sendMessageInField(messageField, canPressAgain: false)
         }
     }

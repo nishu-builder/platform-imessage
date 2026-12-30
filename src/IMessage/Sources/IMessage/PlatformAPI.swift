@@ -1032,11 +1032,8 @@ public final class PlatformAPI {
     }
 
     private func validateLinkedMessageIDs(_ messages: [PlatformSDK.Message], expectedLinkedMessageID: String?) {
-        for message in messages where message.isHidden != true {
+        for message in messagesWithWrongQuote(messages, expected: expectedLinkedMessageID) {
             let actual = message.linkedMessageID
-            guard expectedLinkedMessageID != actual else {
-                continue
-            }
             platformLog.error("imsg: sent message with incorrect quoted message, intended: \(String(describing: expectedLinkedMessageID)), actual: \(String(describing: actual))")
             reportErrorMessage("imessage sent message with incorrect quoted message, intended=\(expectedLinkedMessageID != nil) actual=\(actual != nil)")
         }
@@ -1478,5 +1475,15 @@ extension PlatformAPI {
             }
             return .data(pngData)
         }
+    }
+}
+
+/// The sent messages that don't quote `expected`. A message with several parts carries its quote on the first one only.
+func messagesWithWrongQuote(_ messages: [PlatformSDK.Message], expected: PlatformSDK.MessageID?) -> [PlatformSDK.Message] {
+    var seen = Set<String>()
+    return messages.filter { message in
+        seen.insert(messageIDParts(fromID: message.id).messageGUID).inserted
+            && message.isHidden != true
+            && message.linkedMessageID != expected
     }
 }

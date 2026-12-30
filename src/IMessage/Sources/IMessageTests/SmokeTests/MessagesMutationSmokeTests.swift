@@ -136,6 +136,21 @@ func messagesMutationSmoke() async throws {
         return "attachment row in chat.db; loadAttachment ok"
     }
 
+    // Reply with a file and a caption, in one message
+    await step("reply with captioned file") {
+        let guid = try textGUID.orThrow(ErrorMessage("no text message"))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ax-smoke-\(runID)-reply.txt")
+        try "\(tag) attachment\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let since = try db.maxRowID()
+        try await run { try await controller.sendMessage(threadID: threadID, text: "\(tag) caption", filePath: file.path, quotedMessageID: guid) }
+        let sent = try await db.waitForSent(after: since, "captioned reply") { $0.hasAttachments && $0.text.contains("\(tag) caption") }
+        guard sent.threadOriginator == guid else {
+            throw ErrorMessage("sent, but not as a reply (thread_originator_guid is \(sent.threadOriginator.isEmpty ? "empty" : "another message"))")
+        }
+        return "one row with the file and caption; thread_originator_guid matches"
+    }
+
     // Undo send
     await step("undo send") {
         let since = try db.maxRowID()

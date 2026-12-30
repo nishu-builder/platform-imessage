@@ -329,6 +329,26 @@ private func multipartEditedTimestampOnlyAppliesToEditedPart() throws {
 }
 
 @Test
+private func captionedReplyIsCheckedForItsQuoteOnce() throws {
+    let fixture = "message_multipart_outgoing_edited_caption"
+    let quoted = "00000000-0000-4000-8000-000000000019"
+    let messages = try mappedFixtureMessages(fixture)
+
+    #expect(messages.map(\.linkedMessageID) == [quoted, nil])
+    #expect(messagesWithWrongQuote(messages, expected: quoted).isEmpty)
+    #expect(messagesWithWrongQuote(messages, expected: "another").map(\.id) == [messages[0].id])
+    #expect(messagesWithWrongQuote(messages, expected: nil).map(\.id) == [messages[0].id])
+
+    var values = try loadFixture(fixture)
+    var messageRow = try #require(values[0] as? FixtureJSONObject)
+    messageRow["thread_originator_guid"] = nil
+    values[0] = messageRow
+    let withoutQuote = try mappedFixtureMessages(from: values)
+    #expect(messagesWithWrongQuote(withoutQuote, expected: quoted).map(\.id) == [withoutQuote[0].id])
+    #expect(messagesWithWrongQuote(withoutQuote, expected: nil).isEmpty)
+}
+
+@Test
 private func pollSentAssociatedMessageMapsAsAction() throws {
     let outgoing = try mappedFixtureMessage("message_poll_sent_outgoing")
     let incoming = try mappedFixtureMessage("message_poll_sent_incoming")
