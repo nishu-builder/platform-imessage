@@ -7,6 +7,7 @@ If any part of a feature doesn't fit a version of Beeper, the whole feature is l
 """
 import re
 
+from beeper_fork_identity import name_and_icon
 from beeper_fork_themes import theme_editor
 
 NAME = r"[\w$]+"
@@ -211,4 +212,5 @@ FEATURES = {
     "no Feedback button": NO_FEEDBACK_BUTTON,
     "chats with yourself first in search": SELF_CHATS_FIRST,
     "a color editor": theme_editor(change),
+    "choosing the name and icon": name_and_icon(change),
 }

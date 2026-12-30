@@ -28,14 +28,16 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import beeper_fork_identity as identity_settings
+from beeper_fork_identity import DRAWING_TOOL, Identity
 from beeper_fork_interface import FEATURES
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = Path("/Applications/Beeper Nightly.app")
-DEST = Path.home() / "Applications/Beeper Nishly.app"
-OLD_DEST = DEST.with_name("Beeper Fork Test.app")
+APPS = Path.home() / "Applications"
 # The ID and folders keep the first name, because changing them would lose the sign-in and permissions.
 DATA = Path.home() / "Library/Application Support/BeeperForkTest"
+IDENTITY = DATA / "identity"  # the name and icon chosen in the copy's settings
 UPDATES = Path.home() / "Library/Caches/BeeperForkTest"
 UPSTREAM = "https://github.com/beeper/platform-imessage"
 BEEPER_SIGNATURE = ('=identifier "com.automattic.beeper.desktop.nightly" and anchor apple generic '
@@ -185,13 +187,24 @@ def signing_identity():
     sys.exit("No Apple Development certificate. Add one in Xcode > Settings > Accounts.")
 
 
+def sign(app, entitlements):
+    run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements, "--sign", signing_identity(), app)
+
+
+def installed_copies():
+    """The copy, whatever it's called."""
+    return [app for app in sorted(APPS.glob("*.app")) if (app / "Contents/Info.plist").exists() and
+            plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("CFBundleIdentifier") == BUNDLE_ID]
+
+
 def build_copy(source, library, staging):
     """Builds the copy in the staging folder from a Beeper Nightly app and a checkout of this fork."""
     version = json.loads((library / "package.json").read_text())["version"]
     archive = patch_archive((source / "Contents/Resources/app.asar").read_bytes(), version)
     identity = signing_identity()
 
-    app = staging / DEST.name
+    looks = Identity(IDENTITY)
+    app = staging / "unfinished.app"  # macOS and the user shouldn't take it for the copy yet
     run("ditto", source, app)
     entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", app))
     entitlements_path = staging / "entitlements.plist"
@@ -206,11 +219,8 @@ def build_copy(source, library, staging):
 
     info_path = app / "Contents/Info.plist"
     info = plistlib.loads(info_path.read_bytes())
-    run("swift", Path(__file__).with_name("beeper-fork-icon.swift"), source, staging / "icon.iconset")
-    run("iconutil", "-c", "icns", staging / "icon.iconset", "-o", resources / info["CFBundleIconFile"])
-    info.pop("CFBundleIconName", None)  # points to Beeper's icon, and would be used first
-    # Electron finds its helper apps by CFBundleName, so that has to stay.
-    info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleDisplayName=DEST.stem)
+    looks.dress(app, info, staging, identity_settings.build_drawing_tool(staging))
+    info["CFBundleIdentifier"] = BUNDLE_ID
     info.pop("CFBundleURLTypes", None)
     header = archive[16:16 + struct.unpack_from("<I", archive, 12)[0]]
     info["ElectronAsarIntegrity"]["Resources/app.asar"]["hash"] = hashlib.sha256(header).hexdigest()
@@ -224,10 +234,11 @@ def build_copy(source, library, staging):
     info_path.write_bytes(plistlib.dumps(info))
     (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
 
-    run("codesign", "--force", "--options", "runtime", "--sign", identity, installed_module)
-    run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements_path, "--sign", identity, app)
+    shutil.copy(staging / DRAWING_TOOL.name, app / DRAWING_TOOL)
+    run("codesign", "--force", "--options", "runtime", "--sign", identity, installed_module, app / DRAWING_TOOL)
+    sign(app, entitlements_path)
     run("codesign", "--verify", "--deep", "--strict", app)
-    return app
+    return app.rename(staging / f"{looks.name}.app")
 
 
 def find_node():
@@ -240,18 +251,21 @@ def install():
     module = REPO / "binaries" / ARCH / "IMessage.node"
     if not module.exists():
         sys.exit("Build the library first. See FORK.md.")
-    for app in (DEST, OLD_DEST):
-        if subprocess.run(["pgrep", "-f", f"{app}/Contents/MacOS/"], capture_output=True).returncode == 0:
+    previous = installed_copies()
+    dest = APPS / f"{Identity(IDENTITY).name}.app"
+    if dest.exists() and not any(app.samefile(dest) for app in previous):
+        sys.exit(f"{dest} is another app. Move it, or choose another name for the copy.")
+    for app in previous:
+        if subprocess.run(["pgrep", "-f", re.escape(f"{app}/Contents/MacOS/")], capture_output=True).returncode == 0:
             sys.exit(f"Quit {app.stem} first")
-    DEST.parent.mkdir(exist_ok=True)
+    APPS.mkdir(exist_ok=True)
     (DATA / "logs").mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=DEST.parent, prefix=".beeper-fork-") as staging:
+    with tempfile.TemporaryDirectory(dir=APPS, prefix=".beeper-fork-") as staging:
         app = build_copy(SOURCE, REPO, Path(staging))
-        for previous in (DEST, OLD_DEST):
-            if previous.exists():
-                os.rename(previous, Path(staging) / previous.name.replace(" ", "-"))
-        os.rename(app, DEST)
-    print(f"Built {DEST} from Beeper Nightly {app_version(DEST)}")
+        for number, old in enumerate(previous):
+            os.rename(old, Path(staging) / f"previous-{number}")
+        os.rename(app, dest)
+    print(f"Built {dest} from Beeper Nightly {app_version(dest)}")
 
 
 def app_version(app):
@@ -296,7 +310,7 @@ def update(download):
 
         # Start from what's checked out here, so pulling this repo is enough to pick up a fix.
         head = run("git", "-C", REPO, "rev-parse", "HEAD").decode().strip()
-        result = UPDATES / f"{app_version(source)}-{head[:12]}.zip"
+        result = UPDATES / f"{app_version(source)}-{head[:12]}-{Identity(IDENTITY).id}.zip"
         if not result.exists():
             for old in UPDATES.glob("*.zip"):
                 old.unlink()
@@ -314,14 +328,27 @@ def update(download):
             step("The fork's tests failed with this version.", yarn("test:swift"))
             with contextlib.redirect_stderr(log):  # says which interface changes were left out
                 app = build_copy(source, checkout, staging)
-            requirement = run("codesign", "-d", "-r-", DEST).decode().split("designated => ")[1].strip()
+            requirement = run("codesign", "-d", "-r-", installed_copies()[0]).decode().split("designated => ")[1].strip()
             step("Your signing certificate changed, so run scripts/beeper-fork yourself.", ("codesign", "--verify", "-R", f"={requirement}", app), cwd=staging)
             run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, staging / "result.zip")
             os.rename(staging / "result.zip", result)
     print(result)
 
 
+def answer_window(action, process):
+    """What the copy's settings ask for, in JSON."""
+    try:
+        reply = identity_settings.answer(action, process, json.loads(sys.stdin.read(100_000) or "{}"), IDENTITY, BUNDLE_ID, sign)
+    except (ValueError, OSError) as error:
+        reply = {"problem": str(error)}
+    print(json.dumps(reply))
+
+
 def main():
+    if sys.argv[1:2] == ["--identity"] and len(sys.argv) == 4:
+        return answer_window(*sys.argv[2:])
+    if sys.argv[1:2] == ["--finish-identity"] and len(sys.argv) == 3:
+        return identity_settings.finish(Path(sys.argv[2]), BUNDLE_ID)
     if sys.argv[1:2] == ["--update"] and len(sys.argv) == 3:
         return update(sys.argv[2])
     if sys.argv[1:] not in ([], ["--check"]):
