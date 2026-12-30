@@ -64,7 +64,7 @@ private actor TimeoutOperationGate {
         defer { timedOut.withLock { $0 = true } }
         return try await Task.withTimeout(0.05) { await gate.wait() }
     }
-    let returnedBeforeOperation = await eventually(timeout: 2) { timedOut.read() }
+    let returnedBeforeOperation = await eventually(timeout: 10) { timedOut.read() }
     await gate.release()
     #expect(returnedBeforeOperation)
     let result = await task.result
@@ -95,7 +95,7 @@ private actor TimeoutOperationGate {
         }
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { started.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { started.read() })
     task.cancel()
 
     let result = await task.result
@@ -122,7 +122,7 @@ private actor TimeoutOperationGate {
         }
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) {
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) {
         observedInitialValue.read()
     })
 

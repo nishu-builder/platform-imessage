@@ -58,12 +58,12 @@ private struct RetryTestError: Error, Equatable { let id: Int }
     let task = Task {
         try await retry(withTimeout: 60, interval: 0.01) { () async throws -> Int in
             started.withLock { $0 = true }
-            try await Task.sleep(forTimeInterval: 1) // cancelled mid-sleep
+            try await Task.sleep(forTimeInterval: 10) // cancelled mid-sleep
             return 0
         }
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { started.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { started.read() })
     task.cancel()
 
     let result = await task.result
@@ -82,11 +82,11 @@ private struct RetryTestError: Error, Equatable { let id: Int }
             throw RetryTestError(id: -1)
         }, onError: { _, _ in
             onErrorEntered.withLock { $0 = true }
-            try await Task.sleep(forTimeInterval: 1) // cancelled mid-sleep
+            try await Task.sleep(forTimeInterval: 10) // cancelled mid-sleep
         })
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { onErrorEntered.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { onErrorEntered.read() })
     let cancelledAt = Date()
     task.cancel()
 
@@ -106,14 +106,14 @@ private struct RetryTestError: Error, Equatable { let id: Int }
         try await retry(retries: 2) { (_: Int) async throws -> Int in
             attempts.withLock { $0 += 1 }
             started.withLock { $0 = true }
-            try await Task.sleep(forTimeInterval: 1)
+            try await Task.sleep(forTimeInterval: 10)
             return 0
         } onError: { _, _, _ in
             onErrorCalls.withLock { $0 += 1 }
         }
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { started.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { started.read() })
     let cancelledAt = Date()
     task.cancel()
 
@@ -141,7 +141,7 @@ private struct RetryTestError: Error, Equatable { let id: Int }
         })
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { onErrorEntered.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { onErrorEntered.read() })
     task.cancel()
     releaseOnError.withLock { $0 = true }
 

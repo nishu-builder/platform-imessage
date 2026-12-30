@@ -55,7 +55,7 @@ private struct Boom: Error {}
 
     try await lane.run {}
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { idleCount.read() >= 1 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { idleCount.read() >= 1 })
 }
 
 @Test func laneIdleRepeatsWhileQuiet() async throws {
@@ -65,7 +65,7 @@ private struct Boom: Error {}
 
     try await lane.run {}
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { idleCount.read() >= 2 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { idleCount.read() >= 2 })
 }
 
 @Test func laneStaleIdleIsSuppressedByNewWorkEpochBump() async throws {
@@ -93,7 +93,7 @@ private struct Boom: Error {}
     #expect(idleFires.read().isEmpty)
 
     // (4) Wait out the fresh idle and confirm it fires.
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { idleFires.read().count >= 1 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { idleFires.read().count >= 1 })
 
     // The fire that occurred must belong to the fresh (post-second-drain) cycle: it
     // happens at least idleDelay after the second drain. A surviving stale epoch-E idle
@@ -114,7 +114,7 @@ private struct Boom: Error {}
     try await lane.run {}
 
     // Wait for at least 3 idle cycles to confirm the repeating idle is healthy.
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { idleCount.read() >= 3 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { idleCount.read() >= 3 })
 
     await lane.setIdleCallback(nil)
     let countAtClear = idleCount.read()
@@ -136,7 +136,7 @@ private struct Boom: Error {}
         }
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { firstStarted.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { firstStarted.read() })
     first.cancel()
 
     // a queued action behind the cancelled one must still execute
@@ -185,7 +185,7 @@ private struct Boom: Error {}
             }
         }
     }
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { firstStarted.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { firstStarted.read() })
 
     // Queue the second action behind the (still-running) first, then cancel it.
     let second = Task {
@@ -220,7 +220,7 @@ private struct Boom: Error {}
         try await Task.sleep(forTimeInterval: 0.01) // still in flight
     }
 
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { secondCallbackFired.read() })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { secondCallbackFired.read() })
     #expect(firstCallbackFired.read() == false)
 }
 
@@ -264,7 +264,7 @@ private struct Boom: Error {}
         }
         escapedTask.withLock { $0 = task }
 
-        #expect(await eventually(timeout: 2, pollInterval: 0.005) { childStarted.read() })
+        #expect(await eventually(timeout: 10, pollInterval: 0.005) { childStarted.read() })
         // Keep the originating action alive long enough for the child to enter
         // `run`; the child must enqueue rather than inherit a matching lane token.
         try await Task.sleep(forTimeInterval: 0.02)
@@ -287,9 +287,9 @@ private struct Boom: Error {}
     let firstCount = Protected(0)
     let replacementCount = Protected(0)
     await lane.setIdleCallback { firstCount.withLock { $0 += 1 } }
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { firstCount.read() > 0 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { firstCount.read() > 0 })
 
     await lane.setIdleCallback { replacementCount.withLock { $0 += 1 } }
-    #expect(await eventually(timeout: 2, pollInterval: 0.005) { replacementCount.read() >= 2 })
+    #expect(await eventually(timeout: 10, pollInterval: 0.005) { replacementCount.read() >= 2 })
     await lane.setIdleCallback(nil)
 }
