@@ -1,6 +1,6 @@
 # Beeper Nishly
 
-Better iMessage for Beeper Desktop. This is an unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
+Better iMessage for Beeper Desktop, and a few changes to Beeper itself. This is an unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
 
 It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the changes below and a sleepier icon. Your installed Beeper stays as it is.
 
@@ -13,6 +13,10 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | **Photos with text** | Two messages, text first | One iMessage: the photo, then the text |
 | **Photos that are only in iCloud** | A placeholder until you click it | They download when you open a chat or scroll back to them |
 | **Using Messages yourself** | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone |
+| **Copying several messages** | Dragging across them copies plain text without names | Dragging across them selects the messages, and copying includes who wrote what |
+| **Marking as unread** | From a menu | Also ⌥-click a message or a chat |
+| **⇧⌘N** | A new group | A new chat with disappearing messages |
+| **Top of a chat** | A large photo and a Feedback button | A smaller photo and no button |
 | **Updates** | From Beeper | From Beeper, with these changes added on your Mac before installing |
 
 ### Photos with text
@@ -34,10 +38,33 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 - If you open Messages and macOS shows you Beeper's, Beeper leaves that one to you and starts another for itself.
 - If Beeper crashes, its hidden Messages is closed the next time Beeper needs one.
 
+- Messages can still show its own notifications, even after you quit it. If you get two for each message, turn off **Allow notifications** for Messages in System Settings > Notifications. You then won't get any while Beeper is closed.
+
+The changes to Beeper's interface, from here to Updates, are new and haven't had much use yet.
+
+### Copying several messages
+
+- Drag from one message to another, then press ⌘C. Dragging within one message still selects only its text.
+- Clicking a message and ⇧-clicking another also works, as it does in Beeper.
+
+### Marking as unread
+
+- ⌥-click a message to mark the chat unread from there. In iMessage, and other networks that Beeper runs on your Mac, that marks the whole chat.
+- ⌥-click a chat in the list to mark it unread.
+
+### Disappearing messages
+
+- ⇧⌘N lists only accounts that have chats with this setting, such as Signal and WhatsApp. iMessage doesn't have it.
+- Messages disappear after 24 hours. You can change that in the chat's info.
+- It's a setting of the chat, not of your messages. If you already have a chat with that person, it's turned on there, for both of you.
+- In a brand new chat it takes a moment. Wait for Beeper to say it's on before you write.
+- ⌘N works as before, and is where to start a new group.
+
 ### Updates
 
 - When there's a new Nightly, Beeper Nishly downloads it, adds these changes, runs the tests, and then offers **Relaunch now**. Nothing else runs in the background.
-- If the changes don't fit the new version, you keep the one you have. [How updates work](../FORK.md#updates).
+- If Beeper changed a part of its interface that one of these changes needs, that change is left out, and `update.log` says which.
+- If the iMessage changes don't fit the new version, you keep the one you have. [How updates work](../FORK.md#updates).
 
 ## What's in the code
 
@@ -46,6 +73,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | Photos with text | [`src/api.ts`](../src/api.ts), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
 | Photo downloads | [`PlatformAPI+MissingPhotos.swift`](../src/IMessage/Sources/IMessage/PlatformAPI+MissingPhotos.swift) |
 | Separate Messages | [`OwnMessagesRecord.swift`](../src/IMessage/Sources/IMessage/Messages/OwnMessagesRecord.swift), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
+| Changes to Beeper's interface | [`scripts/beeper_fork_interface.py`](../scripts/beeper_fork_interface.py) |
 | Building and updating the copy | [`scripts/beeper-fork`](../scripts/beeper-fork), [`scripts/beeper-fork-icon.swift`](../scripts/beeper-fork-icon.swift) |
 
 [See every change on GitHub](https://github.com/beeper/platform-imessage/compare/main...nishu-builder:platform-imessage:main). This repo doesn't include the Beeper app.

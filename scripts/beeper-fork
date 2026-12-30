@@ -12,6 +12,7 @@ Never changes Beeper Nightly itself. The copy has its own bundle ID, data folder
 is signed with your Apple Development certificate, so it needs its own sign-in and permissions.
 Quit Beeper before opening it: two copies would both control Messages.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -25,6 +26,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+from beeper_fork_interface import FEATURES
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = Path("/Applications/Beeper Nightly.app")
@@ -50,14 +54,17 @@ RESTRICTED_ENTITLEMENTS = {
 }
 
 # Beeper renames its variables in every build, so these match the shape of the code. Anything that
-# isn't found exactly as often as expected stops the build instead of guessing.
+# isn't found exactly as often as expected stops the build instead of guessing. Changes to the
+# interface are in beeper_fork_interface.py, and are left out if they don't fit.
 NAME = rb"[\w$]+"
 CAPTION_OFF = re.compile(rb"caption:" + NAME + rb"\.Unsupported")
 
 
 def allow_captions(match):
     table, count = CAPTION_OFF.subn(lambda m: b"caption:2", match[0])  # 2 is FullySupported
-    return table if count == 5 else None  # file, image, audio, video and GIF
+    if count != 5:  # file, image, audio, video and GIF
+        sys.exit("This Beeper version is different: can't allow captions on iMessage attachments")
+    return table
 
 
 PATCHES = [
@@ -123,22 +130,30 @@ def patch_archive(data, version):
     entries = {name: entry for name, entry in files_in(header) if "offset" in entry}
     scripts = {name: bytes(data[base + int(entry["offset"]):][:entry["size"]]) for name, entry in entries.items()
                if name.startswith("build/") and name.endswith((".js", ".mjs"))}
-    changed = {}
-    for description, expected, pattern, replace in PATCHES:
+
+    def apply(description, expected, pattern, replace, changed):
+        """Returns why the patch doesn't fit, if it doesn't."""
         count = 0
         for name in scripts:
-            def replacement(match):
-                new = replace(match)
-                if new is None:
-                    sys.exit(f"This Beeper version is different: can't {description} in {name}")
-                return new
-
-            content, matches = pattern.subn(replacement, changed.get(name, scripts[name]))
+            content, matches = pattern.subn(replace, changed.get(name, scripts[name]))
             if matches:
                 count += matches
                 changed[name] = content
         if count != expected:
-            sys.exit(f"This Beeper version is different: can't {description} (found {count} places, expected {expected})")
+            return f"This Beeper version is different: can't {description} (found {count} places, expected {expected})"
+
+    changed = {}
+    for patch in PATCHES:
+        problem = apply(*patch, changed)
+        if problem:
+            sys.exit(problem)
+    for feature, changes in FEATURES.items():
+        attempt = dict(changed)
+        problems = [problem for change in changes if (problem := apply(f"add {feature}", *change, attempt))]
+        if problems:
+            print(f"Leaving out {feature}, because this Beeper version is different.", file=sys.stderr)
+        else:
+            changed = attempt
 
     # Splice in the changed files, and move the ones after them.
     pieces, position, moved = [], base, {}
@@ -296,7 +311,8 @@ def update(download):
             step("Couldn't install the build tools.", yarn("install", "--immutable"))
             step("The fork's changes don't build with this version.", yarn("build:swift"), yarn("typecheck"), yarn("test:js"))
             step("The fork's tests failed with this version.", yarn("test:swift"))
-            app = build_copy(source, checkout, staging)
+            with contextlib.redirect_stderr(log):  # says which interface changes were left out
+                app = build_copy(source, checkout, staging)
             requirement = run("codesign", "-d", "-r-", DEST).decode().split("designated => ")[1].strip()
             step("Your signing certificate changed, so run scripts/beeper-fork yourself.", ("codesign", "--verify", "-R", f"={requirement}", app), cwd=staging)
             run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, staging / "result.zip")
