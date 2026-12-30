@@ -2,7 +2,7 @@
 
 Better iMessage for Beeper Desktop, and a few changes to Beeper itself. This is an unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
 
-It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the changes below and a sleepier icon. Your installed Beeper stays as it is.
+It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the changes below and its own icon. Your installed Beeper stays as it is.
 
 **[Set it up](../FORK.md)** · [Original README](../readme.md)
 
@@ -67,7 +67,7 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 
 ### App name and icon
 
-- Open Settings > Appearance > Name and Icon. Use a picture, or turn the face, moon and stars of ours on or off. The Dock icon changes right away. The name, and the icon everywhere else, change after you click "Restart to rename" there. Quitting doesn't rename it.
+- Open Settings > Appearance > Name and Icon. Use any picture, or the moon icon, where you can turn the face, moon and stars on or off. The Dock icon changes right away. The name, and the icon everywhere else, change after you click "Restart to rename" there. Quitting doesn't rename it.
 - Updates keep your choice. A few items in the menus still say Beeper Nightly.
 - Beeper's own App Icon setting is separate, and still needs a paid plan.
 

@@ -1,7 +1,7 @@
 """The copy's name and icon, and the settings for them that scripts/beeper-fork adds to the copy.
 
 The choice is in the `identity` folder in the copy's data: settings.json and, for a chosen picture,
-picture.png. Every build and update reads it. The window can only ask for the actions in `answer`,
+picture.png. Without one, the picture is beeper-fork-icon.png here. Every build and update reads it. The window can only ask for the actions in `answer`,
 which check everything that they save.
 
 macOS signs an app's name and icon together with its code, so changing them means signing the copy
@@ -23,7 +23,8 @@ import unicodedata
 from pathlib import Path
 
 PURPLE = "#5c21bd"
-DEFAULTS = {"name": "Beeper Nishly", "icon": {"face": True, "moon": True, "stars": True, "picture": False}}
+DEFAULT_PICTURE = Path(__file__).with_name("beeper-fork-icon.png")
+DEFAULTS = {"name": "Beeper Nishly", "icon": {"face": True, "moon": True, "stars": True, "picture": True}}
 DRAWING_TOOL = Path("Contents/Resources/beeper-fork-icon")
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -63,7 +64,7 @@ class Identity:
     def __init__(self, folder):
         self.folder = folder
         self.file = folder / "settings.json"
-        self.picture = folder / "picture.png"
+        self.chosen_picture = folder / "picture.png"
         self.name, self.icon = DEFAULTS["name"], dict(DEFAULTS["icon"])
         try:
             saved = json.loads(self.file.read_text())
@@ -72,7 +73,10 @@ class Identity:
             pass
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f"Using the usual name and icon, because {self.file} can't be used: {error}", file=sys.stderr)
-        self.icon["picture"] = self.icon["picture"] and self.picture.is_file()
+
+    @property
+    def picture(self):
+        return self.chosen_picture if self.chosen_picture.is_file() else DEFAULT_PICTURE
 
     @property
     def icon_id(self):
@@ -85,7 +89,7 @@ class Identity:
 
     def save(self):
         if not self.icon["picture"]:
-            self.picture.unlink(missing_ok=True)
+            self.chosen_picture.unlink(missing_ok=True)
         if {"name": self.name, "icon": self.icon} == DEFAULTS:
             return self.file.unlink(missing_ok=True)
         new = self.folder / "settings.new"
@@ -150,8 +154,9 @@ def answer(action, process, wanted, folder, bundle_id, sign):
         if action == "save":
             try:
                 if "icon" in wanted:
-                    icon = check_icon(wanted["icon"])
-                    identity.icon = {**icon, "picture": icon["picture"] and identity.icon["picture"]}
+                    identity.icon = check_icon(wanted["icon"])
+                if wanted.get("reset") is True:
+                    identity.chosen_picture.unlink(missing_ok=True)
                 if "name" in wanted:
                     name = check_name(wanted["name"])
                     destination(app, name)
@@ -161,7 +166,7 @@ def answer(action, process, wanted, folder, bundle_id, sign):
             identity.save()
         elif action == "picture":
             run(app / DRAWING_TOOL, "--picture", wanted["file"], folder / "picture.new")
-            os.replace(folder / "picture.new", identity.picture)
+            os.replace(folder / "picture.new", identity.chosen_picture)
             identity.icon["picture"] = True
             identity.save()
         elif action == "restart":
@@ -325,7 +330,7 @@ reset=()=>{
 queue.typed=null;
 queue.icon=state.defaults.icon;
 setTypedName(state.defaults.name);
-save(state.defaults)},
+save({...state.defaults,reset:!0})},
 restart=async()=>{
 setRestarting(!0);
 let reply=await saveName();
@@ -347,7 +352,7 @@ jsx(`input`,{type:`text`,"aria-label":`App name`,value:typedName,maxLength:40,sp
 !icon.picture&&jsxs(`div`,{style:{...row,gap:16},children:[detail(`face`,`Face`),detail(`moon`,`Moon`),detail(`stars`,`Stars`)]}),
 jsxs(`div`,{style:row,children:[
 button(icon.picture?`Choose another picture...`:`Choose a picture...`,()=>ask(`picture`,null,!0)),
-icon.picture&&button(`Remove picture`,()=>changeIcon({picture:!1})),
+icon.picture&&button(`Use the moon icon`,()=>changeIcon({picture:!1})),
 button(`Reset`,reset)]}),
 problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem}),
 pending&&jsxs(`div`,{style:row,children:[

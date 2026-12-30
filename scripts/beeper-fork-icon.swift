@@ -124,7 +124,8 @@ func drawIcon(_ icon: Settings, logo: NSImage?, picture: Picture?, pixels: Int) 
     // Flat, because macOS adds the light edge and the shadow itself.
     let area = CGRect(x: 100, y: 100, width: 824, height: 824)
     let shape = NSBezierPath(cgPath: RoundedRectangle(cornerRadius: 185, style: .continuous).path(in: area).cgPath)
-    gradient(icon.color).draw(in: shape, angle: 90)
+    // Under a picture that covers it, the background would show as a thin edge.
+    if picture?.isFull != true { gradient(icon.color).draw(in: shape, angle: 90) }
     if let picture {
         shape.addClip()
         return picture.draw(in: area)
