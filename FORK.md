@@ -1,22 +1,6 @@
-# iMessage improvements for Beeper Desktop
+# Setting up this fork
 
-An unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
-
-## What it changes
-
-| | Beeper Nightly | This fork | Tested |
-| --- | --- | --- | --- |
-| Sending a photo with text | Two messages, text first | One iMessage: the photo, then the text | In Beeper |
-| Photos that are only in iCloud | A placeholder until you click it | They download when you open a chat or scroll back to them | In Beeper when opening a chat. Scrolling back isn't confirmed yet |
-| Using Messages yourself | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone | In Beeper |
-
-- Beeper and Messages still draw the photo and its text as two bubbles. The recipient gets one message.
-- With several attachments, Beeper still sends the text separately.
-- Text sent with a photo hasn't been tested in replies or SMS chats.
-- Opening a chat downloads up to five missing photos from its last 50 messages. Scrolling back downloads the ones you reach, newest first, with at most ten waiting.
-- Photo downloads skip videos and unread chats, and don't run while the screen is locked. Without Contacts access, usually only one photo downloads per visit.
-- If you open Messages and macOS shows you Beeper's, Beeper leaves that one to you and starts another for itself.
-- If Beeper crashes, its hidden Messages is closed the next time Beeper needs one.
+How to install, update and remove the copy of Beeper that uses this fork. For what it changes, see the [README](./.github/README.md).
 
 ## How it works
 
@@ -52,7 +36,9 @@ scripts/beeper-fork
 4. Allow Accessibility, Contacts, Automation and the Messages folder when asked.
 5. Send yourself a photo with some text to try it.
 
-To turn off photo fetching, quit the copy and run:
+### Turn off photo downloads
+
+Quit the copy and run:
 
 ```sh
 defaults write com.automattic.beeper.desktop.swift-server BEEPLoadMissingPhotos -bool false
