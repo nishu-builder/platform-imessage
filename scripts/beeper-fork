@@ -191,10 +191,16 @@ def sign(app, entitlements):
     run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements, "--sign", signing_identity(), app)
 
 
+def bundle_id(app):
+    try:
+        return plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("CFBundleIdentifier")
+    except Exception:  # other apps there can have anything in this file
+        return None
+
+
 def installed_copies():
     """The copy, whatever it's called."""
-    return [app for app in sorted(APPS.glob("*.app")) if (app / "Contents/Info.plist").exists() and
-            plistlib.loads((app / "Contents/Info.plist").read_bytes()).get("CFBundleIdentifier") == BUNDLE_ID]
+    return [app for app in sorted(APPS.glob("*.app")) if bundle_id(app) == BUNDLE_ID]
 
 
 def build_copy(source, library, staging):
