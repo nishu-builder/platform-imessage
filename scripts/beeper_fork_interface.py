@@ -181,7 +181,27 @@ SELF_CHATS_FIRST = [
            CHATS_WITH_YOURSELF + "<search>"),
 ]
 
+# Beeper makes one message for each photo. This hands them over together, for `sendPhotos` in the library.
+# Only sending uses it, so scheduled messages, replies and other networks keep one message for each.
+SEVERAL_PHOTOS = [
+    change(1, r"getMessageContents\(\)\{(?P<before>let (?P<text>NAME)=NAME\(this\.roomFeatures\?\.formatting,this\.typedJSON,.{0,600}?"
+              r"(?P<files>NAME)=\[\.\.\.this\.attachments\.values\(\)\],(?P<content>NAME)=\{text:(?P=text),[^{}]{0,300}\};"
+              r"if\((?P=text)&&(?P=files)\.length===1&&NAME\((?P=files)\[0\],this\.roomFeatures,(?P=text)\)\)"
+              r"return\[\{\.\.\.(?P=content),\.\.\.(?P<fields>NAME)\((?P=files)\[0\]\)\}\];)",
+           "getMessageContents(chat){<before>if(chat?.platformName===`imessage`&&!chat.accountStore.isBridgedPlatform&&!chat.extra?.isSMS&&!chat.openReplyThread&&"
+           "!this.quotedMessage&&!this.restoredQuotedEventID&&!this.sendLaterConfig&&!this.editingMessageID&&<files>.length>1&&<files>.length<=10&&"
+           "<files>.every(photo=>photo.filePath&&photo.mimeType?.startsWith(`image/`)&&photo.mimeType!==`image/gif`&&!photo.isGif&&!photo.stickerID))"
+           "return[{...<content>,...<fields>(<files>[0]),otherPhotos:<files>.slice(1).map(photo=><fields>(photo))}];"),
+    # A chat, and several chats shown as one.
+    change(2, r"for\(let (?P<content>NAME) of this\.getMessageContents\(\)\)\{",
+           "for(let <content> of this.composerStore.getMessageContents(this.composeTarget)){"),
+    # Undoing a send, retrying after a restart, and deleting temporary files all use this list.
+    change(1, r"(?P<list>NAME)=(?P<attachments>NAME)\((?P<content>NAME)\)\|\|\[\];(?P<after>return\{text:(?P=content)\.text,threadRootEventID:)",
+           "<list>=[<content>,...<content>.otherPhotos??[]].flatMap(photo=><attachments>(photo)||[]);<after>"),
+]
+
 FEATURES = {
+    "several photos in one iMessage": SEVERAL_PHOTOS,
     "option-click to mark unread": MARK_UNREAD,
     "easier copying of several messages": COPY,
     "⇧⌘N for a disappearing chat": NEW_DISAPPEARING_CHAT,
