@@ -191,7 +191,10 @@ enum Defaults {
         return UserDefaults(suiteName: bundleID)
     }
 
+    /// Every Messages process writes this same key. When we run our own, the value may describe the
+    /// user's, so it says nothing about which chat ours has selected.
     static func lastSelectedItemIdentifier() -> String? {
+        guard !Preferences.useSecondaryMessagesInstance else { return nil }
         CFPreferencesAppSynchronize(messagesBundleID as CFString)
         return CFPreferencesCopyAppValue("CKLastSelectedItemIdentifier" as CFString, messagesBundleID as CFString) as? String
     }

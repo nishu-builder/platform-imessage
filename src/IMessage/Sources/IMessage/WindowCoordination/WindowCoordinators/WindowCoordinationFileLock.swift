@@ -4,6 +4,9 @@ import Foundation
 /// A per-user lock shared by independent hosts. Keep its inode after release so
 /// existing waiters and later openers always coordinate through the same file.
 final class WindowCoordinationFileLock {
+    private static let directory = "/private/tmp"
+    private static let filePrefix = "beeper-imessage-"
+    private static var fileSuffix: String { "-\(getuid()).lock" }
     private let descriptor: Int32
 
     init(name: String, wait: Bool = true) throws {
@@ -12,7 +15,7 @@ final class WindowCoordinationFileLock {
         }) else {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(EINVAL))
         }
-        let path = "/private/tmp/beeper-imessage-\(name)-\(getuid()).lock"
+        let path = "\(Self.directory)/\(Self.filePrefix)\(name)\(Self.fileSuffix)"
         let descriptor = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
         guard descriptor >= 0 else { throw Self.posixError() }
         do {
@@ -32,6 +35,24 @@ final class WindowCoordinationFileLock {
             throw error
         }
         self.descriptor = descriptor
+    }
+
+    static func names(withPrefix prefix: String) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? [])
+            .filter { $0.hasPrefix(filePrefix + prefix) && $0.hasSuffix(fileSuffix) }
+            .map { String($0.dropFirst(filePrefix.count).dropLast(fileSuffix.count)) }
+    }
+
+    func read() throws -> String {
+        var buffer = [UInt8](repeating: 0, count: 256)
+        let count = pread(descriptor, &buffer, buffer.count, 0)
+        guard count >= 0 else { throw Self.posixError() }
+        return String(decoding: buffer.prefix(count), as: UTF8.self)
+    }
+
+    func write(_ contents: String) throws {
+        let bytes = Array(contents.utf8)
+        guard ftruncate(descriptor, 0) == 0, pwrite(descriptor, bytes, bytes.count, 0) == bytes.count else { throw Self.posixError() }
     }
 
     deinit {

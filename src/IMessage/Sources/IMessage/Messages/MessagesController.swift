@@ -109,6 +109,7 @@ final class MessagesController {
 
     private var lifecycleConveyor: RunLoopConveyor<ConveyorEvent>?
     private var lifecycleEventsTask: Task<Void, Never>?
+    private var ownMessagesRecord: OwnMessagesRecord?
 
     var cachedDatabase: IMDatabase?
     private var lifecycleObserver: LifecycleObserver
@@ -730,6 +731,7 @@ final class MessagesController {
         windowCoordinator = coordinator
         let launchedNewApplication: Bool
 
+        OwnMessagesRecord.closeLeftovers()
         if Preferences.useSecondaryMessagesInstance {
             log.info("launching secondary messages instance...")
             app = try await MessagesInstanceTarget.launchSecondaryInstance(
@@ -752,6 +754,10 @@ final class MessagesController {
         }
 
         let selectedApp = app
+        if Preferences.useSecondaryMessagesInstance {
+            do { ownMessagesRecord = try OwnMessagesRecord(pid: selectedApp.processIdentifier) }
+            catch { log.error("couldn't record our own Messages, it won't be closed after a crash: \(error)") }
+        }
         await MainActor.run {
             coordinator.app = selectedApp
         }
@@ -2129,11 +2135,20 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                     if oldType == "invalid" || oldType == "UIElement" {
                         await MainActor.run { self.app.activate(options: [.activateAllWindows]) }
                     }
+                    if Preferences.useSecondaryMessagesInstance { self.handOverToUser() }
                 }
             } catch {
                 log.error("couldn't unhide messages window caused by user activation: \(error)")
             }
         }
+    }
+
+    /// macOS opens whichever Messages started first, which can be ours. The user keeps the one they
+    /// got, so links and notifications still land in it, and the next automation launches another.
+    private func handOverToUser() {
+        log.notice("the user opened our Messages, leaving it to them")
+        ownMessagesRecord?.forget()
+        dispose(terminateApp: false)
     }
 
     private func deactivateMessages() {
