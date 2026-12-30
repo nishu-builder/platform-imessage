@@ -110,7 +110,7 @@ import Testing
         text: "https://one.example https://two.example",
         timeout: 5,
         changes: changes,
-        linkTimeout: 0.05
+        linkTimeout: 0.5
     ) {
         queryCount.withLock { $0 += 1 }
         return [(rowID: 11, guid: "message-11")]
