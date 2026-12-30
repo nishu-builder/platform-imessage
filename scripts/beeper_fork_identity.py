@@ -104,8 +104,11 @@ class Identity:
         self.draw(app, staging / "icon.iconset", tool)
         run("iconutil", "-c", "icns", staging / "icon.iconset", "-o", app / "Contents/Resources" / info["CFBundleIconFile"])
         info.pop("CFBundleIconName", None)  # points to Beeper's icon, and would be used first
-        # Electron finds its helper apps by CFBundleName, so that has to stay.
         info["CFBundleDisplayName"] = self.name
+        # The menu bar shows CFBundleName. Electron finds its helper apps by it, but doesn't look at
+        # translations, so only those change.
+        for language in (app / "Contents/Resources").glob("*.lproj"):
+            (language / "InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleName": self.name}))
         info.setdefault("LSEnvironment", {})["BEEPER_FORK_ICON"] = self.icon_id
 
     def is_applied(self, app):
@@ -298,6 +301,7 @@ queue=useRef({last:Promise.resolve(),wanted:null,icon:null,typed:null,timer:0}).
 receive=(reply,isNew)=>{
 if(isNew&&reply.icon){queue.icon=reply.icon;setTypedName(reply.name)}
 setState(before=>({...before,problem:null,...reply,icon:queue.icon}));
+if(reply.preview){globalThis.forkIconPreview=reply.preview;globalThis.dispatchEvent(new Event(`fork-icon`))}
 return reply},
 ask=(action,wanted,isNew)=>queue.last=queue.last.then(()=><api>.forkIdentity(action,wanted?.()))
 .then(reply=>receive(reply,isNew),error=>receive({problem:error.message})),
@@ -375,4 +379,11 @@ def name_and_icon(change):
         change(1, r"(?P<before>\]\},)(?P<icon>\{title:NAME\(`App Icon`\),canShow:)",
                "<before>{title:`Name and Icon`,items:[{type:`custom`,displayName:`App name and icon`,"
                "searchKeywords:[`rename`,`dock`,`logo`,`picture`,`color`],component:forkIdentityPanel}]},<icon>"),
+        # The first of Beeper's icons is whatever the app came with, so show that instead of Beeper's own.
+        change(1, r"(?P<start>\(\{icon:(?P<choice>NAME),changeIcon:NAME\}\)=>\{let NAME=NAME\.localPrefsStore\.prefs\[NAME\.APP_ICON_LINK\]\?\?(?P<first>NAME)\.link,"
+                  r"(?P<picture>NAME)=\(0,(?P<react>NAME)\.useMemo\)\(.{0,500}?,\[(?P=choice)\.link,(?P=choice)\.source\]\))(?P<rest>;return.{0,400}?,src:)(?P=picture)\}",
+               "<start>,[ownPicture,setOwnPicture]=(0,<react>.useState)(globalThis.forkIconPreview);"
+               "(0,<react>.useEffect)(()=>{let update=()=>setOwnPicture(globalThis.forkIconPreview);"
+               "update();globalThis.addEventListener(`fork-icon`,update);return()=>globalThis.removeEventListener(`fork-icon`,update)},[])"
+               "<rest><choice>===<first>&&ownPicture||<picture>}"),
     ]

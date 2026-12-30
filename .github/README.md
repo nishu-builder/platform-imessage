@@ -63,7 +63,7 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 ### App name and icon
 
 - Open Settings > Appearance > Name and Icon. The Dock icon changes right away. The name, and the icon everywhere else, change after you click Restart there.
-- Updates keep your choice. The menu bar still says Beeper Nightly.
+- Updates keep your choice. A few items in the menus still say Beeper Nightly.
 - Beeper's own App Icon setting is separate, and still needs a paid plan.
 
 ### Your own colors
