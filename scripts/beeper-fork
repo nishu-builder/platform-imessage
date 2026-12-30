@@ -4,10 +4,15 @@
     scripts/beeper-fork --check   # only check that the installed Nightly is compatible
     scripts/beeper-fork           # build the copy; build the library first, see FORK.md
 
+When Beeper downloads an update, the copy runs this with `--update <zip>` before installing it. That
+merges the library version the update needs, builds and tests it in a separate folder, and prints
+the path of a zip with these changes for Beeper to install.
+
 Never changes Beeper Nightly itself. The copy has its own bundle ID, data folder and logs, and
 is signed with your Apple Development certificate, so it needs its own sign-in and permissions.
 Quit Beeper before opening it: two copies would both control Messages.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -25,6 +30,10 @@ REPO = Path(__file__).resolve().parent.parent
 SOURCE = Path("/Applications/Beeper Nightly.app")
 DEST = Path.home() / "Applications/Beeper Fork Test.app"
 DATA = Path.home() / "Library/Application Support/BeeperForkTest"
+UPDATES = Path.home() / "Library/Caches/BeeperForkTest"
+UPSTREAM = "https://github.com/beeper/platform-imessage"
+BEEPER_SIGNATURE = ('=identifier "com.automattic.beeper.desktop.nightly" and anchor apple generic '
+                    'and certificate leaf[subject.OU] = "PZYM8XX95Q"')
 BUNDLE_ID = "com.nishu-builder.beeper-fork-test"
 ARCH = "darwin-arm64" if platform.machine() == "arm64" else "darwin-x64"
 MODULE = f"build/platform-imessage/{ARCH}/IMessage.node"
@@ -38,15 +47,14 @@ RESTRICTED_ENTITLEMENTS = {
     "keychain-access-groups",
 }
 
-# Beeper renames its variables in every build, so these match the shape of the code. A replacement
-# is padded to the original length, so nothing else in the archive moves. Anything that isn't found
-# exactly as often as expected stops the build instead of guessing.
+# Beeper renames its variables in every build, so these match the shape of the code. Anything that
+# isn't found exactly as often as expected stops the build instead of guessing.
 NAME = rb"[\w$]+"
 CAPTION_OFF = re.compile(rb"caption:" + NAME + rb"\.Unsupported")
 
 
 def allow_captions(match):
-    table, count = CAPTION_OFF.subn(lambda m: b"caption:2".ljust(len(m[0])), match[0])  # 2 is FullySupported
+    table, count = CAPTION_OFF.subn(lambda m: b"caption:2", match[0])  # 2 is FullySupported
     return table if count == 5 else None  # file, image, audio, video and GIF
 
 
@@ -60,6 +68,20 @@ PATCHES = [
      lambda m: b"let $p=this.swiftPlatformAPI;return %(parse)s(await(%(content)s.fileBuffer?"
                b"$p.sendFileFromBuffer(%(chat)s,%(content)s.fileBuffer,%(content)s.fileName,%(reply)s,%(content)s.text):"
                b"$p.sendMessage(%(chat)s,%(content)s.text,%(content)s.filePath,%(reply)s)))" % {k.encode(): v for k, v in m.groupdict().items()}),
+    ("add these changes to an update before installing it", 1,  # electron-updater's MacUpdater.updateDownloaded
+     re.compile(rb"let (?P<file>NAME)=(?P<event>NAME)\.downloadedFile,(?P<size>NAME)=NAME\.info\.size\?\?"
+                rb"\(await\(0,(?P<fs>NAME)\.stat\)\((?P=file)\)\)\.size".replace(b"NAME", NAME)),
+     lambda m: b"let %(file)s=await new Promise((resolve,reject)=>process.getBuiltinModule(`child_process`).execFile("
+               b"process.env.BEEPER_FORK_SCRIPT,[`--update`,%(event)s.downloadedFile],(error,stdout,stderr)=>error?"
+               b"reject(Object.assign(Error(stderr.trim().split(`\n`).pop()||`The fork's update script didn't run.`),{forkVersion:%(event)s.version})):"
+               b"resolve(stdout.trim()))),%(size)s=(await(0,%(fs)s.stat)(%(file)s)).size" % {k.encode(): v for k, v in m.groupdict().items()}),
+    ("say why an update failed, and wait for the next one", 1,
+     re.compile(rb"(?P<toast>`Beeper could not be updated automatically\.`;)(?P<show>this\.rs\.setUpdateProgress\(NAME,!NAME\),NAME\(`autoupdater`,NAME\),NAME\((?P<error>NAME)\)\})".replace(b"NAME", NAME)),
+     lambda m: b"%(toast)sif(%(error)s.forkVersion){this.settledUpdateVersion=%(error)s.forkVersion;"
+               b"this.rs.setUpdateProgress(`Update failed: ${%(error)s.message}`);return}%(show)s" % {k.encode(): v for k, v in m.groupdict().items()}),
+    ("look for the copy's own installer instead of Nightly's", 8,
+     re.compile(rb"\$\{" + NAME + rb"\}\.ShipIt|" + NAME + rb"\+`\.ShipIt`"),
+     lambda m: BUNDLE_ID.encode() + b".ShipIt" if m[0].startswith(b"$") else b"`" + BUNDLE_ID.encode() + b".ShipIt`"),
     ("leave beeper:// links to the real app", 1,
      re.compile(NAME + rb"\.setAsDefaultProtocolClient\(" + NAME + rb"\.slice\(0,-3\)\)"), lambda m: b"void 0"),
 ]
@@ -80,55 +102,62 @@ def files_in(directory, prefix=""):
             yield prefix + name, entry
 
 
-def patch_archive(data, library_version):
-    """Patches the bytes of Beeper's app.asar in place."""
+def library_version(archive):
+    """The version of the iMessage library that a Beeper archive was built with."""
+    found = re.search(rb"Name: @beeper/platform-imessage\s+Version: (\d+\.\d+\.\d+)\s", archive)
+    return found[1].decode() if found else "unknown"
+
+
+def patch_archive(data, version):
+    """Returns the bytes of Beeper's app.asar with the patches applied."""
+    beeper_version = library_version(data)
+    if beeper_version != version:
+        sys.exit(f"This Beeper uses iMessage library {beeper_version}, but this fork is based on {version}. "
+                 "They have to match. See \"Updates\" in FORK.md.")
+
     header_size, _, json_size = struct.unpack_from("<III", data, 4)
     header = json.loads(data[16:16 + json_size])
     base = 8 + header_size
-    entries = {name: entry for name, entry in files_in(header) if not entry.get("unpacked")}
-
-    def read(name):
-        start = base + int(entries[name]["offset"])
-        return bytes(data[start:start + entries[name]["size"]])
-
-    found = re.search(rb"Name: @beeper/platform-imessage\s+Version: (\S+)", read("build/dependencies.txt"))
-    beeper_version = found[1].decode() if found else "unknown"
-    if beeper_version != library_version:
-        sys.exit(f"Beeper Nightly uses iMessage library {beeper_version}, but this fork is based on {library_version}. "
-                 "They have to match. See \"When Nightly updates\" in FORK.md.")
-
-    scripts = {name: read(name) for name in entries if name.startswith("build/") and name.endswith((".js", ".mjs"))}
+    entries = {name: entry for name, entry in files_in(header) if "offset" in entry}
+    scripts = {name: bytes(data[base + int(entry["offset"]):][:entry["size"]]) for name, entry in entries.items()
+               if name.startswith("build/") and name.endswith((".js", ".mjs"))}
     changed = {}
     for description, expected, pattern, replace in PATCHES:
         count = 0
         for name in scripts:
-            content = changed.get(name, scripts[name])
-
-            def padded(match):
+            def replacement(match):
                 new = replace(match)
-                if new is None or len(new) > len(match[0]):
+                if new is None:
                     sys.exit(f"This Beeper version is different: can't {description} in {name}")
-                return new.ljust(len(match[0]))
+                return new
 
-            content, matches = pattern.subn(padded, content)
+            content, matches = pattern.subn(replacement, changed.get(name, scripts[name]))
             if matches:
                 count += matches
                 changed[name] = content
         if count != expected:
             sys.exit(f"This Beeper version is different: can't {description} (found {count} places, expected {expected})")
 
-    for name, content in changed.items():
-        entry = entries[name]
+    # Splice in the changed files, and move the ones after them.
+    pieces, position, moved = [], base, {}
+    for name in sorted(changed, key=lambda name: int(entries[name]["offset"])):
+        content, entry = changed[name], entries[name]
         start = base + int(entry["offset"])
-        data[start:start + entry["size"]] = content
+        pieces += [data[position:start], content]
+        position = start + entry["size"]
+        moved[int(entry["offset"])] = len(content) - entry["size"]
         block = entry["integrity"]["blockSize"]
+        entry["size"] = len(content)
         entry["integrity"]["hash"] = hashlib.sha256(content).hexdigest()
         entry["integrity"]["blocks"] = [hashlib.sha256(content[i:i + block]).hexdigest() for i in range(0, len(content), block)]
+    pieces.append(data[position:])
+    for entry in entries.values():
+        offset = int(entry["offset"])
+        entry["offset"] = str(offset + sum(growth for start, growth in moved.items() if start < offset))
+
     new_header = json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode()
-    if len(new_header) != json_size:
-        sys.exit("The archive's header changed size")
-    data[16:16 + json_size] = new_header
-    return data
+    padded = new_header.ljust(-(-len(new_header) // 4) * 4, b"\0")
+    return struct.pack("<IIII", 4, len(padded) + 8, len(padded) + 4, len(new_header)) + padded + b"".join(pieces)
 
 
 def signing_identity():
@@ -138,61 +167,148 @@ def signing_identity():
     sys.exit("No Apple Development certificate. Add one in Xcode > Settings > Accounts.")
 
 
-def main():
-    if sys.argv[1:] not in ([], ["--check"]):
-        sys.exit(__doc__.strip())
-    if not SOURCE.exists():
-        sys.exit(f"{SOURCE} isn't installed. Get it from https://www.beeper.com/download/nightly")
-    library_version = json.loads((REPO / "package.json").read_text())["version"]
-    archive = patch_archive(bytearray((SOURCE / "Contents/Resources/app.asar").read_bytes()), library_version)
-    if sys.argv[1:] == ["--check"]:
-        print("This Beeper Nightly works with this fork.")
-        return
+def build_copy(source, library, staging):
+    """Builds the copy in the staging folder from a Beeper Nightly app and a checkout of this fork."""
+    version = json.loads((library / "package.json").read_text())["version"]
+    archive = patch_archive((source / "Contents/Resources/app.asar").read_bytes(), version)
+    identity = signing_identity()
 
+    app = staging / DEST.name
+    run("ditto", source, app)
+    entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", app))
+    entitlements_path = staging / "entitlements.plist"
+    entitlements_path.write_bytes(plistlib.dumps({k: v for k, v in entitlements.items() if k not in RESTRICTED_ENTITLEMENTS}))
+
+    resources = app / "Contents/Resources"
+    (resources / "app.asar").write_bytes(archive)
+    installed_module = resources / "app.asar.unpacked" / MODULE
+    if not installed_module.exists():
+        sys.exit(f"This Beeper version is different: no {MODULE}")
+    shutil.copyfile(library / "binaries" / ARCH / "IMessage.node", installed_module)
+
+    info_path = app / "Contents/Info.plist"
+    info = plistlib.loads(info_path.read_bytes())
+    # Electron finds its helper apps by CFBundleName, so that has to stay.
+    info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleDisplayName=DEST.stem)
+    info.pop("CFBundleURLTypes", None)
+    header = archive[16:16 + struct.unpack_from("<I", archive, 12)[0]]
+    info["ElectronAsarIntegrity"]["Resources/app.asar"]["hash"] = hashlib.sha256(header).hexdigest()
+    info.setdefault("LSEnvironment", {}).update(
+        BEEPER_USER_DATA_DIR=str(DATA),
+        IMESSAGE_LOGGING_DIR_PATH=str(DATA / "logs"),
+        IMESSAGE_USE_SECONDARY_INSTANCE="1",  # control a separate Messages, not the user's
+        BEEPER_FORK_SCRIPT=str(REPO / "scripts/beeper-fork"),
+        BEEPER_FORK_NODE=find_node(),  # apps don't get the shell's PATH
+    )
+    info_path.write_bytes(plistlib.dumps(info))
+    (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
+
+    run("codesign", "--force", "--options", "runtime", "--sign", identity, installed_module)
+    run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements_path, "--sign", identity, app)
+    run("codesign", "--verify", "--deep", "--strict", app)
+    return app
+
+
+def find_node():
+    node = os.environ.get("BEEPER_FORK_NODE")
+    node = node if node and Path(node).exists() else shutil.which("node")
+    return node or sys.exit("Node.js isn't installed. See FORK.md.")
+
+
+def install():
     module = REPO / "binaries" / ARCH / "IMessage.node"
     if not module.exists():
         sys.exit("Build the library first. See FORK.md.")
     if subprocess.run(["pgrep", "-f", f"{DEST}/Contents/MacOS/"], capture_output=True).returncode == 0:
         sys.exit(f"Quit {DEST.stem} first")
-    identity = signing_identity()
-
     DEST.parent.mkdir(exist_ok=True)
+    (DATA / "logs").mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST.parent, prefix=".beeper-fork-") as staging:
-        app = Path(staging) / DEST.name
-        run("ditto", SOURCE, app)
-        entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", app))
-        entitlements_path = Path(staging) / "entitlements.plist"
-        entitlements_path.write_bytes(plistlib.dumps({k: v for k, v in entitlements.items() if k not in RESTRICTED_ENTITLEMENTS}))
-
-        resources = app / "Contents/Resources"
-        (resources / "app.asar").write_bytes(archive)
-        installed_module = resources / "app.asar.unpacked" / MODULE
-        if not installed_module.exists():
-            sys.exit(f"This Beeper version is different: no {MODULE}")
-        shutil.copyfile(module, installed_module)
-
-        info_path = app / "Contents/Info.plist"
-        info = plistlib.loads(info_path.read_bytes())
-        version = info["CFBundleShortVersionString"]
-        # Electron finds its helper apps by CFBundleName, so that has to stay.
-        info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleDisplayName=DEST.stem)
-        info.pop("CFBundleURLTypes", None)
-        info.setdefault("LSEnvironment", {}).update(
-            BEEPER_USER_DATA_DIR=str(DATA),
-            IMESSAGE_LOGGING_DIR_PATH=str(DATA / "logs"),
-        )
-        info_path.write_bytes(plistlib.dumps(info))
-        (app / "Contents/embedded.provisionprofile").unlink(missing_ok=True)
-
-        run("codesign", "--force", "--options", "runtime", "--sign", identity, installed_module)
-        run("codesign", "--force", "--options", "runtime", "--entitlements", entitlements_path, "--sign", identity, app)
-        run("codesign", "--verify", "--deep", "--strict", app)
-
-        (DATA / "logs").mkdir(parents=True, exist_ok=True)
+        app = build_copy(SOURCE, REPO, Path(staging))
         if DEST.exists():
             os.rename(DEST, Path(staging) / "previous.app")
         os.rename(app, DEST)
-    print(f"Built {DEST} from Beeper Nightly {version}")
+    print(f"Built {DEST} from Beeper Nightly {app_version(DEST)}")
+
+
+def app_version(app):
+    return plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+
+
+def update(download):
+    """Prints the path of a zip that has these changes, made from a Beeper Nightly update."""
+    UPDATES.mkdir(parents=True, exist_ok=True)
+    (DATA / "logs").mkdir(parents=True, exist_ok=True)
+    checkout = UPDATES / "source"
+    # Beeper may have been reopened while this was still running.
+    with open(UPDATES / "lock", "w") as lock, tempfile.TemporaryDirectory(dir=UPDATES, prefix="staging-") as staging, \
+            open(DATA / "logs/update.log", "w") as log:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        staging = Path(staging)
+        node = find_node()
+        # Beeper's own environment would change how the library behaves in tests.
+        env = {name: os.environ[name] for name in ("HOME", "USER", "LOGNAME", "TMPDIR", "SHELL") if name in os.environ}
+        env.update(PATH=f"{Path(node).parent}:/usr/bin:/bin:/usr/sbin:/sbin", LANG="en_US.UTF-8", GIT_TERMINAL_PROMPT="0")
+
+        def step(failure, *commands, cwd=checkout):
+            """Runs commands at the same time, with their output in the log."""
+            running = []
+            for command in commands:
+                print("$", *command, file=log, flush=True)
+                running.append(subprocess.Popen([str(a) for a in command], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log))
+            if any([process.wait() for process in running]):
+                sys.exit(f"{failure} You can keep using this version. Details are in update.log.")
+
+        def yarn(*args):
+            return (node, checkout / ".yarn/releases/yarn-4.14.1.cjs", *args)
+
+        def git(*args):
+            return ("git", "-c", "user.name=Beeper Fork Test", "-c", "user.email=beeper-fork-test@localhost",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args)
+
+        run("ditto", "-x", "-k", download, staging / "download")
+        source = staging / "download" / SOURCE.name
+        step("The download isn't signed by Beeper.", ("codesign", "--verify", "--deep", "--strict", "-R", BEEPER_SIGNATURE, source), cwd=staging)
+        version = library_version((source / "Contents/Resources/app.asar").read_bytes())
+
+        # Start from what's checked out here, so pulling this repo is enough to pick up a fix.
+        head = run("git", "-C", REPO, "rev-parse", "HEAD").decode().strip()
+        result = UPDATES / f"{app_version(source)}-{head[:12]}.zip"
+        if not result.exists():
+            for old in UPDATES.glob("*.zip"):
+                old.unlink()
+            if not (checkout / ".git").exists():
+                step("Couldn't copy the fork's code.", git("clone", "--no-checkout", REPO, checkout), cwd=staging)
+            step("Couldn't copy the fork's code.", git("fetch", "--no-tags", REPO, "HEAD"))
+            step("Couldn't copy the fork's code.", git("checkout", "--force", "--detach", head))
+            if json.loads((checkout / "package.json").read_text())["version"] != version:
+                step(f"Couldn't download iMessage library {version}.", git("fetch", "--no-tags", UPSTREAM, f"refs/tags/v{version}"))
+                step(f"The fork's changes conflict with iMessage library {version}.", git("merge", "--no-edit", "FETCH_HEAD"))
+            # Finds out whether the patches still fit before the slow part.
+            patch_archive((source / "Contents/Resources/app.asar").read_bytes(), json.loads((checkout / "package.json").read_text())["version"])
+            step("Couldn't install the build tools.", yarn("install", "--immutable"))
+            step("The fork's changes don't build with this version.", yarn("build:swift"), yarn("typecheck"), yarn("test:js"))
+            step("The fork's tests failed with this version.", yarn("test:swift"))
+            app = build_copy(source, checkout, staging)
+            requirement = run("codesign", "-d", "-r-", DEST).decode().split("designated => ")[1].strip()
+            step("Your signing certificate changed, so run scripts/beeper-fork yourself.", ("codesign", "--verify", "-R", f"={requirement}", app), cwd=staging)
+            run("ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, staging / "result.zip")
+            os.rename(staging / "result.zip", result)
+    print(result)
+
+
+def main():
+    if sys.argv[1:2] == ["--update"] and len(sys.argv) == 3:
+        return update(sys.argv[2])
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__.strip())
+    if not SOURCE.exists():
+        sys.exit(f"{SOURCE} isn't installed. Get it from https://www.beeper.com/download/nightly")
+    if sys.argv[1:] == ["--check"]:
+        patch_archive((SOURCE / "Contents/Resources/app.asar").read_bytes(), json.loads((REPO / "package.json").read_text())["version"])
+        print("This Beeper Nightly works with this fork.")
+    else:
+        install()
 
 
 main()
