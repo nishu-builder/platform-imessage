@@ -72,7 +72,7 @@ To rebuild by hand, quit the copy, update Beeper Nightly, pull this repo, and ru
 
 ## Uninstall
 
-Sign out in the copy, quit it, then move `~/Applications/Beeper Nishly.app`, `~/Library/Application Support/BeeperForkTest` and `~/Library/Caches/BeeperForkTest` to the Trash.
+Sign out in the copy, quit it, then move `~/Applications/Beeper Nishly.app` (or the name you gave it), `~/Library/Application Support/BeeperForkTest` and `~/Library/Caches/BeeperForkTest` to the Trash.
 
 ## Instructions for agents
 
