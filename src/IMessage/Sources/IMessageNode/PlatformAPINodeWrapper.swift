@@ -111,7 +111,8 @@ import PlatformSDK
         return try encodeJSON(result.jsonValue)
     }
 
-    @NodeMethod func sendPhotos(threadID: String, text: String?, filePaths: [String], quotedMessageID: String?) async throws -> String {
+    @NodeMethod func sendPhotos(threadID: String, text: String?, filePaths filePathsValue: NodeArray, quotedMessageID: String?) async throws -> String {
+        let filePaths = try filePathsValue.as([String].self).orThrow(ErrorMessage("Bad PlatformAPI call: \(#function)"))
         let result = try await api.sendPhotos(threadID: threadID, text: text, filePaths: filePaths, quotedMessageID: quotedMessageID)
         return try encodeJSON(result.jsonValue)
     }
