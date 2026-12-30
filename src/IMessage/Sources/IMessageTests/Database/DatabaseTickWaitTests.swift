@@ -284,3 +284,47 @@ private func messageWithAttachmentLoading(_ loading: Bool) -> PlatformSDK.Messag
         ]
     )
 }
+
+@Test func sentPhotosWaitReturnsTheMessageWithEveryPhoto() async throws {
+    let changes = Topic<Void>()
+    let rows = Protected<[DatabaseTickWaits.SentPhotos]>([(11, "message-11", 0)])
+    let queryCount = Protected(0)
+
+    let task = Task {
+        try await DatabaseTickWaits.sentPhotos(count: 3, timeout: 5, changes: changes, backstopInterval: 5) {
+            queryCount.withLock { $0 += 1 }
+            return rows.read()
+        }
+    }
+    #expect(await eventually { queryCount.read() == 1 })
+
+    // The photos can be linked to the message one at a time, and something else can be sent meanwhile.
+    rows.withLock { $0 = [(11, "message-11", 0), (12, "message-12", 1)] }
+    changes.broadcast(())
+    #expect(await eventually { queryCount.read() == 2 })
+    rows.withLock { $0 = [(11, "message-11", 0), (12, "message-12", 3)] }
+    changes.broadcast(())
+
+    let result = try await task.value
+    #expect(result.map(\.rowID) == [12])
+    #expect(await eventually { changes.testingSubscriptionCount == 0 })
+}
+
+@Test func sentPhotosWaitReturnsPhotosThatWereSentSeparately() async throws {
+    let startedAt = Date()
+    let result = try await DatabaseTickWaits.sentPhotos(
+        count: 2, timeout: 10, changes: Topic<Void>(), settleTime: 0.1, backstopInterval: 0.05
+    ) {
+        [(11, "message-11", 0), (12, "message-12", 1), (13, "message-13", 1)]
+    }
+    #expect(result.map(\.rowID) == [11, 12, 13])
+    #expect(Date().timeIntervalSince(startedAt) < 5)
+}
+
+@Test func sentPhotosWaitFailsWithoutAnyPhotos() async throws {
+    await #expect(throws: (any Error).self) {
+        _ = try await DatabaseTickWaits.sentPhotos(count: 2, timeout: 0.1, changes: Topic<Void>()) {
+            [(11, "message-11", 0)]
+        }
+    }
+}

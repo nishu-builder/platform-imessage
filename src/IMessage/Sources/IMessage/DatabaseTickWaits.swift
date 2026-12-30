@@ -4,6 +4,7 @@ import IMessageCore
 import PlatformSDK
 
 private let sentMessageLinkWaitTimeout: TimeInterval = 1.5
+private let sentPhotosSettleTime: TimeInterval = 5
 
 // Re-query at least this often even without a tick: FSEvents notifications can be
 // dropped or coalesced, so a missed tick costs ~1s instead of the full timeout.
@@ -13,6 +14,7 @@ private let loadedAttachmentMinimumRequeryInterval: TimeInterval = 0.25
 // todo: DatabaseTickWaits.sentMessageIDs shouldn't exist, we get ServerEvents for new messages, use that
 enum DatabaseTickWaits {
     typealias SentMessageID = (rowID: Int, guid: String)
+    typealias SentPhotos = (rowID: Int, guid: String, attachmentCount: Int)
 
     private enum WaitResult<T> {
         case finished(T)
@@ -57,6 +59,41 @@ enum DatabaseTickWaits {
                     wakeDeadline = timeoutDeadline
                 }
                 return .waitingUntil(wakeDeadline)
+            }
+        )
+    }
+
+    /// Waits for one message with this many attachments. If Messages made something else of them, this
+    /// returns that after a while instead of failing, because they were sent.
+    static func sentPhotos(
+        count: Int,
+        timeout: TimeInterval,
+        changes: Topic<Void>,
+        settleTime: TimeInterval = sentPhotosSettleTime,
+        backstopInterval: TimeInterval = databaseTickBackstopInterval,
+        querySentRows: @escaping @Sendable () async throws -> [SentPhotos]
+    ) async throws -> [SentPhotos] {
+        let timeoutDeadline = Date().addingTimeInterval(timeout)
+        var settleDeadline: Date?
+
+        return try await waitForDatabaseResult(
+            changes: changes,
+            backstopInterval: backstopInterval,
+            query: querySentRows,
+            evaluate: { rows in
+                if let message = rows.first(where: { $0.attachmentCount == count }) {
+                    return .finished([message])
+                }
+                let now = Date()
+                if rows.contains(where: { $0.attachmentCount > 0 }) {
+                    let deadline = settleDeadline ?? now.addingTimeInterval(settleTime)
+                    settleDeadline = deadline
+                    return now >= deadline ? .finished(rows) : .waitingUntil(deadline)
+                }
+                guard now < timeoutDeadline else {
+                    throw ErrorMessage("timed out waiting for sent photos")
+                }
+                return .waitingUntil(timeoutDeadline)
             }
         )
     }

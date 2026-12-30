@@ -809,6 +809,24 @@ private let commandDefinitions: [CommandDefinition] = [
         }
     },
     CommandDefinition(
+        name: "send-photos",
+        category: .message,
+        summary: "Send several photos to a chat as one message, with an optional caption.",
+        usage: ["send-photos CHAT_ID FILE FILE... [--message CAPTION]"],
+        examples: ["send-photos any;-;sjobs@apple.com ./one.png ./two.png --message \"look at these\""],
+        notes: ["Chats that aren't iMessage get them as separate messages.", threadIDAliasNote],
+        requiredAuthorization: mutatingAuth
+    ) { args, context in
+        let parsed = try parseStringOption(args, optionName: "message")
+        try requireMinArgs(context.command, parsed.positionals, 3)
+        let filePaths = parsed.positionals.dropFirst().map(absolutePath)
+        try await context.invoke(args: args) { api in
+            let threadID = try await resolveThreadIDAlias(parsed.positionals[0], api: api)
+            let result = try await api.sendPhotos(threadID: threadID, text: parsed.value, filePaths: filePaths)
+            return try encodeJSON(result.jsonValue)
+        }
+    },
+    CommandDefinition(
         name: "reply-file",
         category: .message,
         summary: "Reply to a specific message with a file attachment, with an optional caption.",

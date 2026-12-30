@@ -89,6 +89,14 @@ public extension IMDatabase {
         }
     }
 
+    func attachmentCount(messageRowID: Int) throws -> Int {
+        let statement = try cachedStatement(forEscapedSQL: "SELECT COUNT(*) FROM message_attachment_join WHERE message_id = ?").reset()
+        try statement.bind(messageRowID)
+        return try statement.compactMapRowsUntilDone { row in
+            try row[0].optionalConverting(Int.self)
+        }.first ?? 0
+    }
+
     func threadIDForMessage(rowID: Int) throws -> String? {
         let statement = try cachedStatement(forEscapedSQL: """
         SELECT t.guid

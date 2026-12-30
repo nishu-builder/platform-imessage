@@ -1773,9 +1773,15 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
         }
     }
 
-    private func sendMessageInField(_ messageField: Accessibility.Element, canPressAgain: Bool = true) async throws {
+    /// `beforeReturn` can stop the send by throwing.
+    private func sendMessageInField(
+        _ messageField: Accessibility.Element,
+        canPressAgain: Bool = true,
+        beforeReturn: () async throws -> Void = {}
+    ) async throws {
         log.debug("\(#function): focusing field and pressing return")
         try await focusMessageField(messageField) // focus is partially redundant, hitting enter without focus works too unless another text field is focused
+        try await beforeReturn()
         try keyPresser.return() // in some random cases hitting enter will not send the message (even without automation), until the message input is clicked/focused
         log.debug("\(#function): completed initial attempt")
 
@@ -1993,6 +1999,94 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
         }
     }
 
+    /// Sends several photos, with the caption after them, as one iMessage.
+    /// `willSend` is called right before Return is pressed. From then on, trying again could send them twice.
+    func sendPhotos(threadID: String, filePaths: [String], caption: String?, willSend: @Sendable () -> Void) async throws {
+        let startTime = Date()
+        defer { log.debug("sendPhotos took \(startTime.timeIntervalSinceNow * -1000)ms") }
+
+        try await withAutomation {
+            await closeLingeringReactionPickers(before: "sending photos")
+            try? await closeReplyTranscriptViewAndWait()
+            try await selectThread(threadID)
+            guard await !isComposeThreadSelected() else { throw PhotosNeedSeparateMessagesError() }
+            let chat = await openChat(threadID)
+
+            try await clearMessageField()
+            if let placeholder = try? await elements.messageBodyField.placeholderValue(),
+               LocalizedStrings.composePlaceholders.contains(placeholder), placeholder != LocalizedStrings.imessage {
+                throw PhotosNeedSeparateMessagesError()
+            }
+
+            var pressedReturn = false
+            do {
+                try await NSPasteboard.general.withRestoration {
+                    var messageField = try await elements.messageBodyField
+                    for (index, filePath) in filePaths.enumerated() {
+                        // One at a time, because Messages can mix up the order of files that are pasted together.
+                        messageField = try await pasteFile(URL(fileURLWithPath: filePath), into: messageField, timeout: 10) {
+                            try fieldHoldsFiles(messageFieldValue($0), count: index + 1)
+                        }
+                    }
+                    if let caption {
+                        messageField = try await pasteCaption(caption, after: messageField, fileCount: filePaths.count)
+                    }
+                    try await sendMessageInField(messageField, canPressAgain: false) {
+                        // A message that just arrived can take a moment to show up in the transcript.
+                        try await retry(withTimeout: 1.5, interval: 0.2) { () async throws in
+                            guard await openChat(threadID).isSame(as: chat) else {
+                                throw ErrorMessage("Messages switched to another chat before the photos were sent")
+                            }
+                        }
+                        guard await elements.openReplyTranscriptView == nil else {
+                            throw ErrorMessage("a reply was opened before the photos were sent")
+                        }
+                        guard try await fieldHoldsFiles(messageFieldValue(elements.messageBodyField), count: filePaths.count, caption: caption) else {
+                            throw ErrorMessage("the message field changed before the photos were sent")
+                        }
+                        pressedReturn = true
+                        willSend()
+                    }
+                }
+            } catch {
+                // Don't leave some of the photos behind as a draft.
+                if !pressedReturn { try? await clearMessageField() }
+                throw error
+            }
+        }
+    }
+
+    private func clearMessageField() async throws {
+        try await retry(withTimeout: 1.5, interval: 0.1) { () async throws in
+            let messageField = try await elements.messageBodyField
+            guard try !messageFieldValue(messageField).isEmpty else { return }
+            try messageField.value(assign: "")
+            guard try messageFieldValue(messageField).allSatisfy(\.isWhitespace) else {
+                throw ErrorMessage("couldn't empty the message field")
+            }
+        }
+    }
+
+    private struct OpenChat {
+        let selection: ConversationSelection
+        let transcript: TranscriptSelectionResult?
+
+        func isSame(as before: OpenChat) -> Bool {
+            guard !selection.isComposing, transcript != .mismatch, selection.windowTitle == before.selection.windowTitle else { return false }
+            if let row = selection.rowName, let rowBefore = before.selection.rowName, row != rowBefore { return false }
+            return transcript == .matched || selection.windowTitle?.isEmpty == false
+        }
+    }
+
+    private func openChat(_ threadID: String) async -> OpenChat {
+        var transcript: TranscriptSelectionResult?
+        if let deepLink = try? MessagesDeepLink(existingThreadID: threadID),
+           let context = makeTranscriptVerificationContext(threadID: threadID, deepLink: deepLink) {
+            transcript = await verifyTranscriptSelection(context: context, deepLink: deepLink, cache: TranscriptVerificationCache())
+        }
+        return OpenChat(selection: await currentSelection(), transcript: transcript)
+    }
+
     func closeAllNonMainWindows() throws {
         try elements.app.appWindows().forEach { window in
             guard window != elements.app else { return }
@@ -2039,7 +2133,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
 
     /// Pastes `caption` after the file that was just pasted, so both go out as one message.
     /// Assigning the field's value instead would replace the file.
-    private func pasteCaption(_ caption: String, after file: Accessibility.Element) async throws -> Accessibility.Element {
+    private func pasteCaption(_ caption: String, after file: Accessibility.Element, fileCount: Int = 1) async throws -> Accessibility.Element {
         var messageField = file
         try await focusMessageField(messageField)
         let pasteboard = NSPasteboard.general
@@ -2051,7 +2145,7 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
                 messageField = try await elements.messageBodyField
                 throw ErrorMessage("cannot read the message field")
             }
-            guard fieldHoldsFileAndCaption(value, caption: caption) else {
+            guard fileCount == 1 ? fieldHoldsFileAndCaption(value, caption: caption) : fieldHoldsFiles(value, count: fileCount, caption: caption) else {
                 throw ErrorMessage("caption was not pasted: length=\(value.count) expected=\(caption.count)")
             }
         }
@@ -2059,50 +2153,11 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
     }
 
     func pasteFileInBodyFieldAndSend(_ messageField: Accessibility.Element, filePath: String, caption: String? = nil, checksReplyOverlay: Bool = false) async throws {
-        let fileURL = URL(fileURLWithPath: filePath)
-        let initialMessageField = messageField
         var messageField = messageField
         try? messageField.value(assign: "")
-        let focusOutcome = try await focusMessageField(messageField) // focus is partially redundant, hitting ⌘ V without focus works too unless another text field is focused
-        let pasteboard = NSPasteboard.general
-        try await pasteboard.withRestoration {
-            let wroteFileURL = pasteboard.setString(fileURL.relativeString, forType: .fileURL)
-            let wroteName = pasteboard.setString(fileURL.lastPathComponent, forType: .string)
-            let pasteChangeCount = pasteboard.changeCount
-            let keyV = try keyPresser.commandV()
-            do {
-                try await retry(withTimeout: 2, interval: 0.05) { () async throws in
-                    let charCountResult = Result { try messageField.noOfChars() }
-                    guard case let .success(charCount) = charCountResult else {
-                        messageField = try await elements.messageBodyField
-                        throw ErrorMessage("cannot get char count: \(charCountResult)")
-                    }
-                    // 2 for <OBJ_REPLACEMENT_CHAR> and \n
-                    guard charCount == 2 else {
-                        messageField = try await elements.messageBodyField
-                        throw ErrorMessage("file was not pasted: \(charCountResult)")
-                    }
-                }
-            } catch let error where !(error is CancellationError) {
-                let afterChangeCount = pasteboard.changeCount
-                let hasExpectedURL = pasteboard.string(forType: .fileURL) == fileURL.relativeString
-                let now = Date()
-                let lastFocusAgeMs = lifecycleObserver.lastFocusedUIElementChange.read().map { Int((now.timeIntervalSince($0) * 1000).rounded()) }
-                let lastLayoutAgeMs = lifecycleObserver.lastLayoutChange.read().map { Int((now.timeIntervalSince($0) * 1000).rounded()) }
-                let responsive = !app.isTerminated && isMessagesAppResponsive
-                let axDetails = responsive
-                    ? elements.describePasteFailure(initialField: initialMessageField, currentField: messageField)
-                    : "ax=skipped"
-                let parts = [
-                    "Attachment paste failed (\(error)):",
-                    "focus=\(focusOutcome)",
-                    "keyV=\(keyV.map(String.init) ?? "nil")",
-                    "pasteboard=[wrote=\(wroteFileURL),\(wroteName) changeCount=\(pasteChangeCount)->\(afterChangeCount) expectedURL=\(hasExpectedURL)]",
-                    "app=[active=\(app.isActive) hidden=\(app.isHidden) terminated=\(app.isTerminated) responsive=\(responsive) lastFocusMs=\(lastFocusAgeMs.map(String.init) ?? "nil") lastLayoutMs=\(lastLayoutAgeMs.map(String.init) ?? "nil")]",
-                    axDetails,
-                ]
-                log.error("\(parts.joined(separator: " "))")
-                throw error
+        try await NSPasteboard.general.withRestoration {
+            messageField = try await pasteFile(URL(fileURLWithPath: filePath), into: messageField) {
+                try $0.noOfChars() == 2 // <OBJ_REPLACEMENT_CHAR> and \n
             }
             if let caption {
                 do {
@@ -2116,6 +2171,53 @@ isMessagesAppResponsive=\(isMessagesAppResponsive)
             if checksReplyOverlay { try await requireReplyOverlay(clearing: messageField) }
             try await sendMessageInField(messageField, canPressAgain: false)
         }
+    }
+
+    /// Pastes a file and waits for `isPasted`. The caller has to restore the pasteboard.
+    private func pasteFile(
+        _ fileURL: URL,
+        into initialMessageField: Accessibility.Element,
+        timeout: TimeInterval = 2,
+        isPasted: (Accessibility.Element) throws -> Bool
+    ) async throws -> Accessibility.Element {
+        var messageField = initialMessageField
+        let focusOutcome = try await focusMessageField(messageField) // focus is partially redundant, hitting ⌘ V without focus works too unless another text field is focused
+        let pasteboard = NSPasteboard.general
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        let wroteFileURL = pasteboard.setString(fileURL.relativeString, forType: .fileURL)
+        let wroteName = pasteboard.setString(fileURL.lastPathComponent, forType: .string)
+        let pasteChangeCount = pasteboard.changeCount
+        let keyV = try keyPresser.commandV()
+        do {
+            try await retry(withTimeout: timeout, interval: 0.05) { () async throws in
+                guard (try? isPasted(messageField)) == true else {
+                    let charCountResult = Result { try messageField.noOfChars() }
+                    messageField = try await elements.messageBodyField
+                    throw ErrorMessage("file was not pasted: \(charCountResult)")
+                }
+            }
+        } catch let error where !(error is CancellationError) {
+            let afterChangeCount = pasteboard.changeCount
+            let hasExpectedURL = pasteboard.string(forType: .fileURL) == fileURL.relativeString
+            let now = Date()
+            let lastFocusAgeMs = lifecycleObserver.lastFocusedUIElementChange.read().map { Int((now.timeIntervalSince($0) * 1000).rounded()) }
+            let lastLayoutAgeMs = lifecycleObserver.lastLayoutChange.read().map { Int((now.timeIntervalSince($0) * 1000).rounded()) }
+            let responsive = !app.isTerminated && isMessagesAppResponsive
+            let axDetails = responsive
+                ? elements.describePasteFailure(initialField: initialMessageField, currentField: messageField)
+                : "ax=skipped"
+            let parts = [
+                "Attachment paste failed (\(error)):",
+                "focus=\(focusOutcome)",
+                "keyV=\(keyV.map(String.init) ?? "nil")",
+                "pasteboard=[wrote=\(wroteFileURL),\(wroteName) changeCount=\(pasteChangeCount)->\(afterChangeCount) expectedURL=\(hasExpectedURL)]",
+                "app=[active=\(app.isActive) hidden=\(app.isHidden) terminated=\(app.isTerminated) responsive=\(responsive) lastFocusMs=\(lastFocusAgeMs.map(String.init) ?? "nil") lastLayoutMs=\(lastLayoutAgeMs.map(String.init) ?? "nil")]",
+                axDetails,
+            ]
+            log.error("\(parts.joined(separator: " "))")
+            throw error
+        }
+        return messageField
     }
 
     private struct ManualActivationState {
@@ -2491,6 +2593,21 @@ func fieldHoldsFileAndCaption(_ value: String, caption: String) -> Bool {
     let expected = caption.trimmingCharacters(in: .whitespacesAndNewlines)
     return !text.isEmpty && text.count >= expected.count - expected.filter { $0 == "@" }.count
 }
+
+/// Whether the message field holds exactly this many files, with nothing but the caption after them.
+func fieldHoldsFiles(_ value: String, count: Int, caption: String? = nil) -> Bool {
+    let placeholder: Character = "\u{FFFC}"
+    let expected = count + (caption?.count { $0 == placeholder } ?? 0)
+    guard count > 0, value.count(where: { $0 == placeholder }) == expected else { return false }
+
+    let parts = value.split(separator: placeholder, maxSplits: count, omittingEmptySubsequences: false)
+    guard parts.dropLast().allSatisfy({ $0.allSatisfy(\.isWhitespace) }) else { return false }
+    guard let caption else { return parts[count].allSatisfy(\.isWhitespace) }
+    return fieldHoldsFileAndCaption("\(placeholder)\(parts[count])", caption: caption)
+}
+
+/// Messages can't put these photos in one message in this chat. Nothing has been sent.
+struct PhotosNeedSeparateMessagesError: Error {}
 
 private extension String {
     var collapsingWhitespace: String {

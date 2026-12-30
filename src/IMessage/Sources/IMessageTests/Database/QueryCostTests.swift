@@ -131,6 +131,7 @@ private let queryCases: [QueryCase] = [
         _ = try $0.mappedReactionRows(messageGUIDs: oldHugeChatGUIDs, chatRowIDs: [Synthetic.hugeChatRowID])
     },
     QueryCase("mappedAttachmentRows", budget: 3_000) { _ = try $0.mappedAttachmentRows(messageRowIDs: recentHugeChatRowIDs) },
+    QueryCase("attachmentCount", budget: 2_000) { _ = try $0.attachmentCount(messageRowID: count - 22) },
     QueryCase("attachmentFilename by GUID", budget: 2_000) { _ = try $0.attachmentFilename(guid: "att-\(count - 22)") },
     QueryCase("attachmentFilename by message", budget: 2_000) { _ = try $0.attachmentFilename(messageRowID: count - 22) },
     QueryCase("digitalTouchPayload", budget: 2_000) { _ = try $0.digitalTouchPayload(rowID: count / 2) },

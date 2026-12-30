@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from beeper_fork_interface import FEATURES
+from beeper_fork_interface import FEATURES, change
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = Path("/Applications/Beeper Nightly.app")
@@ -70,13 +70,32 @@ def allow_captions(match):
 PATCHES = [
     ("allow captions on iMessage attachments", 2,  # the main process and the window each have a copy
      re.compile(rb"\{edit_max_age:900,edit_max_count:5,.{0,2000}?typing_notifications:", re.S), allow_captions),
-    ("pass the caption to the library, as src/api.ts does", 1,
+    ("pass the caption and other photos to the library, as src/api.ts does", 1,
      re.compile(rb"return (?P<content>NAME)\.fileBuffer\?await this\.sendFileFromBuffer\((?P<chat>NAME),(?P=content)\.fileBuffer,(?P=content)\.fileName,(?P<reply>NAME)\):"
                 rb"(?P=content)\.filePath\?await this\.sendFileFromFilePath\((?P=chat),(?P=content)\.filePath,(?P=reply)\):"
                 rb"(?P<parse>NAME)\(await this\.swiftPlatformAPI\.sendMessage\((?P=chat),(?P=content)\.text,void 0,(?P=reply)\)\)".replace(b"NAME", NAME)),
      lambda m: b"let $p=this.swiftPlatformAPI;return %(parse)s(await(%(content)s.fileBuffer?"
                b"$p.sendFileFromBuffer(%(chat)s,%(content)s.fileBuffer,%(content)s.fileName,%(reply)s,%(content)s.text):"
+               b"%(content)s.otherPhotos?.length?$p.sendPhotos(%(chat)s,%(content)s.text,[%(content)s,...%(content)s.otherPhotos].map(photo=>photo.filePath),%(reply)s):"
                b"$p.sendMessage(%(chat)s,%(content)s.text,%(content)s.filePath,%(reply)s)))" % {k.encode(): v for k, v in m.groupdict().items()}),
+    # These have to go together with the one above, or the other photos would be lost. Only sending uses
+    # them, so scheduled messages, replies in threads and other networks keep one message for each file.
+    ("put several photos in one iMessage", *change(
+        1, r"getMessageContents\(\)\{(?P<before>let (?P<text>NAME)=NAME\(this\.roomFeatures\?\.formatting,this\.typedJSON,.{0,600}?"
+           r"(?P<files>NAME)=\[\.\.\.this\.attachments\.values\(\)\],(?P<content>NAME)=\{text:(?P=text),[^{}]{0,300}\};"
+           r"if\((?P=text)&&(?P=files)\.length===1&&NAME\((?P=files)\[0\],this\.roomFeatures,(?P=text)\)\)"
+           r"return\[\{\.\.\.(?P=content),\.\.\.(?P<fields>NAME)\((?P=files)\[0\]\)\}\];)",
+        "getMessageContents(chat){<before>if(chat?.platformName===`imessage`&&!chat.accountStore.isBridgedPlatform&&!chat.extra?.isSMS&&!chat.openReplyThread&&"
+        "!this.quotedMessage&&!this.restoredQuotedEventID&&!this.sendLaterConfig&&!this.editingMessageID&&<files>.length>1&&<files>.length<=10&&"
+        "<files>.every(photo=>photo.filePath&&photo.mimeType?.startsWith(`image/`)&&photo.mimeType!==`image/gif`&&!photo.isGif&&!photo.stickerID))"
+        "return[{...<content>,...<fields>(<files>[0]),otherPhotos:<files>.slice(1).map(photo=><fields>(photo))}];")),
+    ("put several photos in one iMessage when sending", *change(  # a chat, and several chats shown as one
+        2, r"for\(let (?P<content>NAME) of this\.getMessageContents\(\)\)\{",
+        "for(let <content> of this.composerStore.getMessageContents(this.composeTarget)){")),
+    # Undoing a send, retrying after a restart, and deleting temporary files all use this list.
+    ("show every photo in a message that's being sent", *change(
+        1, r"(?P<list>NAME)=(?P<attachments>NAME)\((?P<content>NAME)\)\|\|\[\];(?P<after>return\{text:(?P=content)\.text,threadRootEventID:)",
+        "<list>=[<content>,...<content>.otherPhotos??[]].flatMap(photo=><attachments>(photo)||[]);<after>")),
     ("add these changes to an update before installing it", 1,  # electron-updater's MacUpdater.updateDownloaded
      re.compile(rb"let (?P<file>NAME)=(?P<event>NAME)\.downloadedFile,(?P<size>NAME)=NAME\.info\.size\?\?"
                 rb"\(await\(0,(?P<fs>NAME)\.stat\)\((?P=file)\)\)\.size".replace(b"NAME", NAME)),

@@ -371,6 +371,11 @@ export default class AppleiMessage implements PlatformAPI {
       if (content.fileBuffer) {
         return await this.sendFileFromBuffer(hashedThreadID, content.fileBuffer, content.fileName, quotedMessageID, content.text)
       }
+      const { otherPhotos } = content as { otherPhotos?: { filePath: string }[] }
+      if (content.filePath && otherPhotos?.length) {
+        const filePaths = [content.filePath, ...otherPhotos.map(photo => photo.filePath)]
+        return parseSwiftMessageAPIJSON<boolean | Message[]>(await this.swiftPlatformAPI!.sendPhotos(hashedThreadID, content.text, filePaths, quotedMessageID))
+      }
       if (content.filePath) {
         return await this.sendFileFromFilePath(hashedThreadID, content.filePath, quotedMessageID, content.text)
       }

@@ -56,6 +56,13 @@ export declare class NativePlatformAPI {
     quotedMessageID?: string,
   ) => Promise<string>
 
+  sendPhotos: (
+    threadID: ThreadID,
+    text: string | undefined,
+    filePaths: string[],
+    quotedMessageID?: string,
+  ) => Promise<string>
+
   sendFileFromBuffer: (
     threadID: ThreadID,
     fileBuffer: Buffer,

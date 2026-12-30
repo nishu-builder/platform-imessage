@@ -7,6 +7,7 @@ import PlatformSDK
 private let messagePageLimit = 20
 private let platformLog = Logger(imessageLabel: "platform-api")
 private let messageSendTimeout: TimeInterval = 45
+private let photosPerMessage = 2 ... 10
 private let reactionSendTimeout: TimeInterval = 5
 private let loadAttachmentTimeout: TimeInterval = 60
 private let readReceiptLandTimeout: TimeInterval = 3
@@ -322,6 +323,80 @@ public final class PlatformAPI {
                 includeAllParts: filePath != nil && text != nil
             )
         }
+    }
+
+    /// Sends several photos, with the text after them, as one iMessage. Where Messages can't do that,
+    /// it sends the text and then each photo, which is what Beeper does by itself.
+    public func sendPhotos(threadID publicThreadID: String, text: String?, filePaths: [String], quotedMessageID: String? = nil) async throws -> PlatformSDK.MessageSendResult {
+        for filePath in filePaths where !FileManager.default.fileExists(atPath: filePath) {
+            throw ErrorMessage("File does not exist: \(filePath)")
+        }
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : text
+        let threadID = try originalThreadID(for: publicThreadID)
+
+        if quotedMessageID == nil, photosPerMessage.contains(filePaths.count),
+           try await runDBQuery({ db, _, _ in try Self.isIMessageChat(db: db, threadID: threadID) }) {
+            do {
+                return try await sendPhotosTogether(threadID: threadID, text: text, filePaths: filePaths)
+            } catch is PhotosNeedSeparateMessagesError {
+                platformLog.warning("Messages can't send these photos as one message, sending them separately")
+            }
+        }
+
+        var parts: [(text: String?, filePath: String?)] = filePaths.map { (nil, $0) }
+        if let text { parts.insert((text, nil), at: 0) }
+        var messages = [PlatformSDK.Message]()
+        for (index, part) in parts.enumerated() {
+            do {
+                let result = try await sendMessage(threadID: publicThreadID, text: part.text, filePath: part.filePath, quotedMessageID: quotedMessageID)
+                if case let .messages(sent) = result { messages += sent }
+            } catch where index > 0 && !(error is CancellationError) {
+                throw ErrorMessage("Only the first \(index) of \(parts.count) messages were sent. Retrying sends all of them again. \(error)")
+            }
+        }
+        return .messages(messages)
+    }
+
+    private func sendPhotosTogether(threadID: String, text: String?, filePaths: [String]) async throws -> PlatformSDK.MessageSendResult {
+        try await withMessageSendLock {
+            let pressedReturn = Protected(false)
+            let lastRowID = try await performControllerOperation(
+                name: "sendPhotos",
+                retries: 1,
+                prepareAttempt: { try await self.lastMessageRowID() },
+                shouldRetry: { !pressedReturn.read() && !($0 is PhotosNeedSeparateMessagesError) }
+            ) { controller in
+                try await controller.sendPhotos(threadID: threadID, filePaths: filePaths, caption: text) {
+                    pressedReturn.withLock { $0 = true }
+                }
+            }
+
+            let database = database
+            let conversationMatches = Protected<[String: Bool]>([:])
+            let sent = try await DatabaseTickWaits.sentPhotos(
+                count: filePaths.count,
+                timeout: messageSendTimeout,
+                changes: database.changeTopic()
+            ) {
+                try await self.sentRows(threadID: threadID, since: lastRowID, cache: conversationMatches).map { row in
+                    try (row.rowID, row.guid, database.withDatabase { try $0.attachmentCount(messageRowID: row.rowID) })
+                }
+            }
+            if sent.count != 1 {
+                platformLog.error("photos were sent as \(sent.count) messages instead of one")
+                reportErrorMessage("imessage photos were sent as several messages")
+            } else if sent[0].attachmentCount != filePaths.count {
+                platformLog.error("sent \(filePaths.count) photos, but the message has \(sent[0].attachmentCount) attachments")
+                reportErrorMessage("imessage message has fewer photos than were sent")
+            }
+            return try await .messages(sentMessages(sent.map { ($0.rowID, $0.guid) }, includeAllParts: true))
+        }
+    }
+
+    nonisolated static func isIMessageChat(db: IMDatabase, threadID: String) throws -> Bool {
+        guard let chat = try db.mappedThreadRow(guid: threadID) else { return false }
+        let latestMessage = try latestThreadMessageRowsByChatGUID(db: db, chatRows: [chat])[threadID]
+        return !ThreadMapper.isSMS(guid: threadID, serviceName: chat.serviceName, latestMessageService: latestMessage?.service?.nonEmpty)
     }
 
     public func sendFileFromBuffer(threadID publicThreadID: String, fileBuffer: Data, fileName: String?, quotedMessageID: String?, caption: String? = nil) async throws -> PlatformSDK.MessageSendResult {
@@ -974,18 +1049,28 @@ public final class PlatformAPI {
             timeout: timeout,
             changes: changes
         ) {
-            let rows = try database.withDatabase { db in
-                try db.sentMessageIDs(since: lastRowID, reactionsOnly: reactionsOnly)
-            }
-            var conversationRows = [(rowID: Int, guid: String)]()
-            for row in rows {
-                guard let sentThreadID = row.threadID else { continue }
-                if try await self.isSameConversation(threadID, sentThreadID, cache: conversationMatches) {
-                    conversationRows.append((row.rowID, row.guid))
-                }
-            }
-            return text == nil ? Array(conversationRows.prefix(1)) : conversationRows
+            let rows = try await self.sentRows(threadID: threadID, since: lastRowID, reactionsOnly: reactionsOnly, cache: conversationMatches)
+            return text == nil ? Array(rows.prefix(1)) : rows
         }
+    }
+
+    private func sentRows(
+        threadID: String,
+        since lastRowID: Int,
+        reactionsOnly: Bool = false,
+        cache: Protected<[String: Bool]>
+    ) async throws -> [(rowID: Int, guid: String)] {
+        let rows = try database.withDatabase { db in
+            try db.sentMessageIDs(since: lastRowID, reactionsOnly: reactionsOnly)
+        }
+        var conversationRows = [(rowID: Int, guid: String)]()
+        for row in rows {
+            guard let sentThreadID = row.threadID else { continue }
+            if try await isSameConversation(threadID, sentThreadID, cache: cache) {
+                conversationRows.append((row.rowID, row.guid))
+            }
+        }
+        return conversationRows
     }
 
     private func isSameConversation(_ threadID: String, _ sentThreadID: String, cache: Protected<[String: Bool]>) async throws -> Bool {

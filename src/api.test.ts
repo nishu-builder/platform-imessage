@@ -28,7 +28,7 @@ jest.mock('./common-constants', () => ({
 
 const context = { accountID: 'test-account', dataDirPath: '/test/imessage/account' }
 const currentUser = { id: 'test-user' }
-const nativeAPI = { getCurrentUser: jest.fn() }
+const nativeAPI = { getCurrentUser: jest.fn(), sendMessage: jest.fn(), sendPhotos: jest.fn() }
 const permissions = jest.mocked(imessage.MacPermissions)
 
 beforeEach(() => {
@@ -129,4 +129,28 @@ test('macOS 26 and earlier still validate the database during login', async () =
     errorMessage: expect.stringContaining('Open Messages.app and finish setup'),
   })
   expect(permissions.getAuthStatus).not.toHaveBeenCalled()
+})
+
+test('several photos go to the library together, in order', async () => {
+  const api = new AppleiMessage(context.accountID)
+  await api.init(undefined, context)
+  nativeAPI.sendPhotos.mockResolvedValue('[]')
+
+  const content = { text: 'look at these', filePath: '/one.png', otherPhotos: [{ filePath: '/two.png' }, { filePath: '/three.png' }] }
+  await expect(api.sendMessage('chat', content)).resolves.toEqual([])
+
+  expect(nativeAPI.sendPhotos).toHaveBeenCalledTimes(1)
+  expect(nativeAPI.sendPhotos).toHaveBeenCalledWith('chat', 'look at these', ['/one.png', '/two.png', '/three.png'], undefined)
+  expect(nativeAPI.sendMessage).not.toHaveBeenCalled()
+})
+
+test('one photo with a caption is still sent the usual way', async () => {
+  const api = new AppleiMessage(context.accountID)
+  await api.init(undefined, context)
+  nativeAPI.sendMessage.mockResolvedValue('[]')
+
+  await api.sendMessage('chat', { text: 'look at this', filePath: '/one.png' }, { quotedMessageID: 'quoted' })
+
+  expect(nativeAPI.sendMessage).toHaveBeenCalledWith('chat', 'look at this', '/one.png', 'quoted')
+  expect(nativeAPI.sendPhotos).not.toHaveBeenCalled()
 })
