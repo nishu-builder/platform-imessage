@@ -11,6 +11,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | | Beeper Nightly | Beeper Nishly |
 | --- | --- | --- |
 | **Photos with text** | Two messages, text first | One iMessage: the photo, then the text |
+| **Several photos** | A message for each photo, and one for the text | One iMessage with 2 to 10 photos, then the text |
 | **Photos that are only in iCloud** | A placeholder until you click it | They download when you open a chat or scroll back to them |
 | **Using Messages yourself** | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone |
 | **Copying several messages** | Dragging across them copies plain text without names | Dragging across them selects the messages, and copying includes who wrote what |
@@ -23,8 +24,8 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 ### Photos with text
 
 - Beeper and Messages still draw the photo and its text as two bubbles. The recipient gets one message.
-- With several attachments, Beeper still sends the text separately.
-- It hasn't been tested in replies or SMS chats.
+- Several photos still go out separately in replies, scheduled messages, and SMS or RCS chats, or if they include a GIF, a video or another file.
+- In an RCS chat, Messages itself sends a photo and its text as two messages.
 
 ### Photos that are only in iCloud
 
