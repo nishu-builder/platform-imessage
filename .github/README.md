@@ -15,6 +15,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | **Using Messages yourself** | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone |
 | **Copying several messages** | Dragging across them copies plain text without names | Dragging across them selects the messages, and copying includes who wrote what |
 | **Marking as unread** | From a menu | Also ⌥-click a message or a chat |
+| **Searching for yourself in ⌘K** | Your groups come first, because you're in them | Chats with only you come first |
 | **⇧⌘N** | A new group | A new chat with disappearing messages |
 | **Top of a chat** | A large photo and a Feedback button | A smaller photo and no button |
 | **Updates** | From Beeper | From Beeper, with these changes added on your Mac before installing |
@@ -51,6 +52,10 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 
 - ⌥-click a message to mark the chat unread from there. In iMessage, and other networks that Beeper runs on your Mac, that marks the whole chat.
 - ⌥-click a chat in the list to mark it unread.
+
+### Searching for yourself
+
+- Type "me", or the start of your first, last or full name. Several of your own chats are listed newest first.
 
 ### Disappearing messages
 
