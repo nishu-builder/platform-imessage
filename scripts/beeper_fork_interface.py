@@ -134,10 +134,58 @@ NO_FEEDBACK_BUTTON = [
     change(1, r"return!NAME\.prefsStore\.prefs\[NAME\.SHOW_SEND_FEEDBACK_BUTTON\]&&!(?P<open>NAME)\?null", "return!<open>?null"),
 ]
 
+# Searching for "me" or your own name finds the groups you're in too, newest first. This puts the
+# chats with only you above them. iMessage doesn't always mark your own number or email as yours, so
+# this compares it with the ones on your accounts and the ones your chats use.
+CHATS_WITH_YOURSELF = r"""
+this.executeSearchThreads=()=>{
+this.forkSearchThreads();
+try{
+let selfChats=this.forkFindSelfChats(this.searchTerm),others=chats=>chats.filter(chat=>!selfChats.includes(chat));
+if(!selfChats.length)return;
+this.threadResults=[...selfChats,...others(this.threadResults)];
+this.threadParticipantResults=others(this.threadParticipantResults)
+}catch(error){logger.error(`fork: couldn't find the chats with yourself`,error)}},
+this.forkFindSelfChats=typed=>{
+let simplify=text=>(text??``).normalize(`NFD`).replace(/\p{M}/gu,``).toLowerCase().trim().replace(/\s+/g,` `),query=simplify(typed);
+if(query.length<2)return[];
+let {accountsStore,allThreads,userProfileStore,contacts}=this.rootStore,
+accountUsers=[...accountsStore.accountsMap.values()].map(account=>account.user),
+ownUsers=[...accountUsers,...allThreads.map(chat=>chat.participants.find(person=>person.isSelf))].filter(Boolean),
+ownAddresses=[...new Set(ownUsers.flatMap(user=>[user.phoneNumber,user.email,...(user.displayText??``).split(`, `)]))]
+.filter(address=>/^(\+?[\d\s().-]{7,}|[^\s@]+@[^\s@]+)$/.test(address??``)),
+ownNames=[userProfileStore.profile.fullName,...accountUsers.map(user=>user?.fullName===user?.id?null:user?.fullName),
+...ownAddresses.map(address=>contacts.getEnrichedUser(address.includes(`@`)?{email:address}:{phoneNumber:address})).flatMap(user=>[user.fullName,user.nickname])]
+.filter(name=>name&&!name.includes(`@`)&&name!==`Network User`).map(name=>simplify(name).split(/[^\p{L}\p{N}'’.-]+/u).filter(Boolean));
+if(query!==`me`&&!ownNames.some(words=>words.some((word,place)=>/\p{L}/u.test(word)&&words.slice(place).join(` `).startsWith(query))))return[];
+let comparable=address=>address.includes(`@`)?address.toLowerCase():address.replace(/\D/g,``),
+ownComparable=new Set(ownAddresses.map(comparable)),
+isYou=(person,chat)=>{
+let userID=chat.accountStore.user?.id,name=person.id.split(`:`)[0];
+return person.isSelf||[chat.currentUserID,userID].includes(person.id)||!!userID&&(name===`@${userID}`||name.endsWith(`_${userID}`))||
+[person.phoneNumber,person.email].some(address=>address&&ownComparable.has(comparable(address)))},
+isOnlyYou=chat=>{
+let people=chat.participants.filter(person=>!/^@([a-z0-9-]{1,32}bot:beeper\.local$|_bridgebot:)/.test(person.id));
+return chat.type===`single`&&!/^!(updates|tips):beeper\.local$/.test(chat.id)&&!chat.extra?.bridge?.[`com.beeper.is_bridge_bot_room`]&&
+(people.length?people.every(person=>!person.hasExited&&isYou(person,chat)):!!chat.extra?.isNoteToSelf)};
+return this.threadSearcher.searchableThreads
+.filter(chat=>chat.hasAllMembers!==!1&&chat.roomThreads.length&&chat.roomThreads.every(isOnlyYou))
+.sort((earlier,later)=>(later.sortTimestamp??0)-(earlier.sortTimestamp??0))},
+this.forkSearchThreads=()=>{
+""".strip().replace("\n", "")
+
+SELF_CHATS_FIRST = [
+    change(1, r"this\.executeSearchThreads=\(\)=>\{(?P<search>if\(this\.searchTerm!==void 0&&\("
+              r"this\.threadResults=this\.threadSearcher\.search\(this\.searchTerm\),"
+              r"this\.threadParticipantResults=this\.threadSearcher\.searchByParticipants\(this\.searchTerm\),)",
+           CHATS_WITH_YOURSELF + "<search>"),
+]
+
 FEATURES = {
     "option-click to mark unread": MARK_UNREAD,
     "easier copying of several messages": COPY,
     "⇧⌘N for a disappearing chat": NEW_DISAPPEARING_CHAT,
     "a smaller photo above the chat": SMALLER_PHOTO,
     "no Feedback button": NO_FEEDBACK_BUTTON,
+    "chats with yourself first in search": SELF_CHATS_FIRST,
 }
