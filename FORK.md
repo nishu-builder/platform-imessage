@@ -1,12 +1,12 @@
-# Setting up this fork
+# Setting up Beeper Nishly
 
-How to install, update and remove the copy of Beeper that uses this fork. For what it changes, see the [README](./.github/README.md).
+How to install, update and remove it. For what it changes, see the [README](./.github/README.md).
 
 ## How it works
 
-`scripts/beeper-fork` copies the Beeper Nightly on your Mac to `~/Applications/Beeper Fork Test.app`, swaps in this library, makes a few small edits to the copy's code, and sets it to use its own Messages. This repo doesn't include the Beeper app, and your installed Beeper is never changed.
+`scripts/beeper-fork` copies the Beeper Nightly on your Mac to `~/Applications/Beeper Nishly.app`, swaps in this library, makes a few small edits to the copy's code, and sets it to use its own Messages. This repo doesn't include the Beeper app, and your installed Beeper is never changed.
 
-The copy keeps its data in `~/Library/Application Support/BeeperForkTest`, so it needs its own sign-in and permissions. Beeper treats it as another device.
+The copy has its own name and icon, but the menu bar still says Beeper Nightly. It keeps its data in `~/Library/Application Support/BeeperForkTest`, so it needs its own sign-in and permissions. Beeper treats it as another device.
 
 ## Install
 
@@ -31,7 +31,7 @@ scripts/beeper-fork
 `--check` says whether your Nightly works with this fork, before you spend time building.
 
 1. Quit every other Beeper app. Two copies would both control Messages.
-2. Open `~/Applications/Beeper Fork Test.app` and sign in.
+2. Open `~/Applications/Beeper Nishly.app` and sign in.
 3. Click **Add an account** and add **iMessage** on this device. It doesn't come with your Beeper sign-in.
 4. Allow Accessibility, Contacts, Automation and the Messages folder when asked.
 5. Send yourself a photo with some text to try it.
@@ -71,7 +71,7 @@ To rebuild by hand, quit the copy, update Beeper Nightly, pull this repo, and ru
 
 ## Uninstall
 
-Sign out in the copy, quit it, then move `~/Applications/Beeper Fork Test.app`, `~/Library/Application Support/BeeperForkTest` and `~/Library/Caches/BeeperForkTest` to the Trash.
+Sign out in the copy, quit it, then move `~/Applications/Beeper Nishly.app`, `~/Library/Application Support/BeeperForkTest` and `~/Library/Caches/BeeperForkTest` to the Trash.
 
 ## Instructions for agents
 

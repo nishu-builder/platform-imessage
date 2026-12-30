@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds "Beeper Fork Test.app", a copy of Beeper Nightly that uses this checkout's iMessage library.
+"""Builds "Beeper Nishly.app", a copy of Beeper Nightly that uses this checkout's iMessage library.
 
     scripts/beeper-fork --check   # only check that the installed Nightly is compatible
     scripts/beeper-fork           # build the copy; build the library first, see FORK.md
@@ -28,7 +28,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = Path("/Applications/Beeper Nightly.app")
-DEST = Path.home() / "Applications/Beeper Fork Test.app"
+DEST = Path.home() / "Applications/Beeper Nishly.app"
+OLD_DEST = DEST.with_name("Beeper Fork Test.app")
+# The ID and folders keep the first name, because changing them would lose the sign-in and permissions.
 DATA = Path.home() / "Library/Application Support/BeeperForkTest"
 UPDATES = Path.home() / "Library/Caches/BeeperForkTest"
 UPSTREAM = "https://github.com/beeper/platform-imessage"
@@ -188,6 +190,9 @@ def build_copy(source, library, staging):
 
     info_path = app / "Contents/Info.plist"
     info = plistlib.loads(info_path.read_bytes())
+    run("swift", Path(__file__).with_name("beeper-fork-icon.swift"), source, staging / "icon.iconset")
+    run("iconutil", "-c", "icns", staging / "icon.iconset", "-o", resources / info["CFBundleIconFile"])
+    info.pop("CFBundleIconName", None)  # points to Beeper's icon, and would be used first
     # Electron finds its helper apps by CFBundleName, so that has to stay.
     info.update(CFBundleIdentifier=BUNDLE_ID, CFBundleDisplayName=DEST.stem)
     info.pop("CFBundleURLTypes", None)
@@ -219,14 +224,16 @@ def install():
     module = REPO / "binaries" / ARCH / "IMessage.node"
     if not module.exists():
         sys.exit("Build the library first. See FORK.md.")
-    if subprocess.run(["pgrep", "-f", f"{DEST}/Contents/MacOS/"], capture_output=True).returncode == 0:
-        sys.exit(f"Quit {DEST.stem} first")
+    for app in (DEST, OLD_DEST):
+        if subprocess.run(["pgrep", "-f", f"{app}/Contents/MacOS/"], capture_output=True).returncode == 0:
+            sys.exit(f"Quit {app.stem} first")
     DEST.parent.mkdir(exist_ok=True)
     (DATA / "logs").mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST.parent, prefix=".beeper-fork-") as staging:
         app = build_copy(SOURCE, REPO, Path(staging))
-        if DEST.exists():
-            os.rename(DEST, Path(staging) / "previous.app")
+        for previous in (DEST, OLD_DEST):
+            if previous.exists():
+                os.rename(previous, Path(staging) / previous.name.replace(" ", "-"))
         os.rename(app, DEST)
     print(f"Built {DEST} from Beeper Nightly {app_version(DEST)}")
 
@@ -263,7 +270,7 @@ def update(download):
             return (node, checkout / ".yarn/releases/yarn-4.14.1.cjs", *args)
 
         def git(*args):
-            return ("git", "-c", "user.name=Beeper Fork Test", "-c", "user.email=beeper-fork-test@localhost",
+            return ("git", "-c", "user.name=Beeper Nishly", "-c", "user.email=beeper-nishly@localhost",
                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args)
 
         run("ditto", "-x", "-k", download, staging / "download")
