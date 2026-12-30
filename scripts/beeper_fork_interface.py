@@ -203,9 +203,19 @@ SEVERAL_PHOTOS = [
            "<list>=[<content>,...<content>.otherPhotos??[]].flatMap(photo=><attachments>(photo)||[]);<after>"),
 ]
 
+# Opening a chat marks it as read, so it left the unread list while you were still in it. The set is
+# passed on because the same checks count the chats in the filter menu, which shouldn't change.
+KEEP_OPEN_CHAT_IN_UNREAD = [
+    change(1, r"(?P<filter>\[NAME\.UNREAD\]:)(?P<chat>NAME)=>(?P=chat)\.isUnread,",
+           "<filter>(<chat>,view,filters)=><chat>.isUnread||filters===view.threadsFilters&&view.selectedThread===<chat>,"),
+    change(2, r"(?P<start>if\((?P<filters>NAME)\.size>0\)\{let NAME=!1;for\(let (?P<filter>NAME) of (?P=filters)\)"
+              r"if\(NAME\.FILTER_CHECKS\[(?P=filter)\]\(NAME,this)\)", "<start>,<filters>)"),
+]
+
 FEATURES = {
     "several photos in one iMessage": SEVERAL_PHOTOS,
     "option-click to mark unread": MARK_UNREAD,
+    "the open chat staying in the unread list": KEEP_OPEN_CHAT_IN_UNREAD,
     "easier copying of several messages": COPY,
     "⇧⌘N for a disappearing chat": NEW_DISAPPEARING_CHAT,
     "a smaller photo above the chat": SMALLER_PHOTO,
