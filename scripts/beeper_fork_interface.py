@@ -21,7 +21,8 @@ def change(count, pattern, replacement):
 
 
 # Beeper can only mark a chat unread from a certain message on networks that it bridges. For the
-# others, such as iMessage, this marks the whole chat.
+# others, such as iMessage, this marks the whole chat, and counts the messages as Beeper does. A chat
+# that was marked unread without a number shows 1.
 MARK_UNREAD = [
     change(1, r"(?P<start>NAME=\(0,NAME\.useCallback\)\((?P<event>NAME)=>\{if\(NAME\)return;)"
               r"(?P<rest>let NAME=(?P<gallery>NAME)\?(?P=gallery)\.every\(.{0,80}?NAME=\((?P=gallery)\?\?\[(?P<message>NAME)\]\)\.map"
@@ -29,7 +30,12 @@ MARK_UNREAD = [
            "<start>if(<event>.altKey){<event>.preventDefault();"
            "<chat>.markUnreadFrom((<gallery>??[<message>])[0]).catch(()=>{});return}<rest>"),
     change(2, r"async markUnreadFrom\((?P<message>NAME)\)\{",
-           "async markUnreadFrom(<message>){if(!this.canMarkUnreadFromMessage){this.preventAutoMarkAsRead=!0;return this.markAsUnread()}"),
+           "async markUnreadFrom(<message>){if(!this.canMarkUnreadFromMessage){this.preventAutoMarkAsRead=!0;"
+           "let marking=this.markAsUnread(),from=Number((this.messages.get(<message>.id)??<message>).sortKey);"
+           "this.unreadCount=Math.max(1,this.messages.getArray().filter(message=>Number(message.sortKey)>=from"
+           "&&!message.isDeleted&&message.extra?.countsAsUnread&&!message.isSender).length);return marking}"),
+    change(2, r"(?P<start>unread:(?:!NAME&&)?(?P<chat>NAME)\.showsAsUnread,unreadCount:(?:NAME\?0:)?)(?P=chat)\.unreadCount,",
+           "<start>(<chat>.unreadCount||+!!<chat>.isMarkedUnread),"),
     change(1, r"(?P<start>NAME=\(0,NAME\.useCallback\)\((?P<event>NAME)=>\{)"
               r"(?P<rest>if\(NAME\?\.\(\),(?P<reminder>NAME)\)\{if\((?P=event)\.metaKey\|\|(?P=event)\.shiftKey\)"
               r"return (?P<window>NAME)\.extendReminderItemSelection\(.{0,200}?\}else NAME\((?P<chat>NAME),(?P=window),\{e:(?P=event)\}\)\})",

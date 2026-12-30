@@ -335,7 +335,7 @@ if(!reply.problem)<api>.quitApp()};
 useEffect(()=>{ask(`show`,null,!0);return saveName},[]);
 if(!state)return null;
 if(!state.icon)return jsx(`div`,{className:`description-text-no-padding`,children:state.problem});
-let {icon,problem,pending,preview,current}=state,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
+let {icon,problem,pending,preview,current}=state,isRenamed=typedName!==current,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
 row={display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:8},
 button=(label,onClick,kind=`secondary`)=>jsx(`button`,{type:`button`,disabled:restarting,className:`btn-solid btn-solid-sm btn-solid-${kind}`,onClick,children:label},label),
 detail=(key,label)=>jsxs(`label`,{style:{display:`flex`,alignItems:`center`,gap:6,padding:0,width:`auto`},children:[
@@ -351,8 +351,8 @@ icon.picture&&button(`Remove picture`,()=>changeIcon({picture:!1})),
 button(`Reset`,reset)]}),
 problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem}),
 pending&&jsxs(`div`,{style:row,children:[
-jsx(`span`,{className:`description-text-no-padding`,style:{flex:`1 1 180px`},children:`Click Restart to finish. Until then, this app is still called ${current} and only the Dock shows a new icon.`}),
-button(restarting?`Getting ready...`:`Restart`,restart,`primary`)]}),
+jsx(`span`,{className:`description-text-no-padding`,style:{flex:`1 1 180px`},children:isRenamed?`This app is still called ${current} until you restart it here. Quitting doesn't rename it.`:`The Dock already shows the new icon. Restart to change it everywhere.`}),
+button(restarting?`Getting ready...`:isRenamed?`Restart to rename`:`Restart to change the icon`,restart,`primary`)]}),
 beeperIcon!==void 0&&beeperIcon!==`Beeper Squared`&&jsx(`span`,{className:`description-text-no-padding`,
 children:`You chose an icon in Beeper's own App Icon setting. It replaces this one whenever Beeper starts.`})]})]})},
 """.strip().replace("\n", "")

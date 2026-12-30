@@ -15,7 +15,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | **Photos that are only in iCloud** | A placeholder until you click it | They download when you open a chat or scroll back to them |
 | **Using Messages yourself** | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone |
 | **Copying several messages** | Dragging across them copies plain text without names | Dragging across them selects the messages, and copying includes who wrote what |
-| **Marking as unread** | From a menu | Also ⌥-click a message or a chat |
+| **Marking as unread** | From a menu, often without a number | Also ⌥-click a message or a chat, and it always shows a number |
 | **Unread filter** | A chat leaves the list as soon as you open it | The chat you have open stays in the list |
 | **Searching for yourself in ⌘K** | Your groups come first, because you're in them | Chats with only you come first |
 | **⇧⌘N** | A new group | A new chat with disappearing messages |
@@ -54,8 +54,12 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 
 ### Marking as unread
 
-- ⌥-click a message to mark the chat unread from there. In iMessage, and other networks that Beeper runs on your Mac, that marks the whole chat.
-- ⌥-click a chat in the list to mark it unread.
+- ⌥-click a message to mark the chat unread from there. In iMessage, and other networks that Beeper runs on your Mac, that marks the whole chat, but still counts the messages from there.
+- ⌥-click a chat in the list to mark it unread. It shows 1 instead of no number.
+
+### Unread filter
+
+- With the filter on, the chat you have open keeps its place in the list. It leaves when you open another one.
 
 ### Searching for yourself
 
@@ -63,7 +67,7 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 
 ### App name and icon
 
-- Open Settings > Appearance > Name and Icon. The Dock icon changes right away. The name, and the icon everywhere else, change after you click Restart there.
+- Open Settings > Appearance > Name and Icon. Use a picture, or turn the face, moon and stars of ours on or off. The Dock icon changes right away. The name, and the icon everywhere else, change after you click "Restart to rename" there. Quitting doesn't rename it.
 - Updates keep your choice. A few items in the menus still say Beeper Nightly.
 - Beeper's own App Icon setting is separate, and still needs a paid plan.
 
@@ -95,7 +99,9 @@ The changes to Beeper's interface, from here to Updates, are new and haven't had
 | Photo downloads | [`PlatformAPI+MissingPhotos.swift`](../src/IMessage/Sources/IMessage/PlatformAPI+MissingPhotos.swift) |
 | Separate Messages | [`OwnMessagesRecord.swift`](../src/IMessage/Sources/IMessage/Messages/OwnMessagesRecord.swift), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
 | Changes to Beeper's interface | [`scripts/beeper_fork_interface.py`](../scripts/beeper_fork_interface.py) |
-| Building and updating the copy | [`scripts/beeper-fork`](../scripts/beeper-fork), [`scripts/beeper-fork-icon.swift`](../scripts/beeper-fork-icon.swift) |
+| Your own colors | [`scripts/beeper_fork_themes.py`](../scripts/beeper_fork_themes.py) |
+| App name and icon | [`scripts/beeper_fork_identity.py`](../scripts/beeper_fork_identity.py), [`scripts/beeper-fork-icon.swift`](../scripts/beeper-fork-icon.swift) |
+| Building and updating the copy | [`scripts/beeper-fork`](../scripts/beeper-fork) |
 
 [See every change on GitHub](https://github.com/beeper/platform-imessage/compare/main...nishu-builder:platform-imessage:main). This repo doesn't include the Beeper app.
 
