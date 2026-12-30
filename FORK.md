@@ -6,7 +6,7 @@ How to install, update and remove it. For what it changes, see the [README](./.g
 
 `scripts/beeper-fork` copies the Beeper Nightly on your Mac to `~/Applications/Beeper Nishly.app`, swaps in this library, makes a few small edits to the copy's code, and sets it to use its own Messages. This repo doesn't include the Beeper app, and your installed Beeper is never changed.
 
-The copy has its own name and icon, but the menu bar still says Beeper Nightly. It keeps its data in `~/Library/Application Support/BeeperForkTest`, so it needs its own sign-in and permissions. Beeper treats it as another device.
+The copy has its own name and icon. A few items in its menus still say Beeper Nightly. It keeps its data in `~/Library/Application Support/BeeperForkTest`, so it needs its own sign-in and permissions. Beeper treats it as another device.
 
 ## Install
 

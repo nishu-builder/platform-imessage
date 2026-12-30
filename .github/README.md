@@ -18,7 +18,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 | **Marking as unread** | From a menu | Also ⌥-click a message or a chat |
 | **Searching for yourself in ⌘K** | Your groups come first, because you're in them | Chats with only you come first |
 | **⇧⌘N** | A new group | A new chat with disappearing messages |
-| **App name and icon** | The icon can be changed on a paid plan | Choose a name, and a color or any picture for the icon, in Settings > Appearance |
+| **App name and icon** | The icon can be changed on a paid plan | Choose a name, and any picture for the icon, in Settings > Appearance |
 | **Colors** | Presets, or a CSS file you write | Also your own, in Settings > Appearance, and the app changes as you pick them |
 | **Top of a chat** | A large photo and a Feedback button | A smaller photo and no button |
 | **Updates** | From Beeper | From Beeper, with these changes added on your Mac before installing |

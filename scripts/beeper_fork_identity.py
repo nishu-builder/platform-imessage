@@ -22,7 +22,8 @@ import time
 import unicodedata
 from pathlib import Path
 
-DEFAULTS = {"name": "Beeper Nishly", "icon": {"color": "#5c21bd", "face": True, "moon": True, "stars": True, "picture": False}}
+PURPLE = "#5c21bd"
+DEFAULTS = {"name": "Beeper Nishly", "icon": {"face": True, "moon": True, "stars": True, "picture": False}}
 DRAWING_TOOL = Path("Contents/Resources/beeper-fork-icon")
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -42,13 +43,9 @@ def check_name(name):
 
 
 def check_icon(icon):
-    if not isinstance(icon, dict) or icon.keys() != DEFAULTS["icon"].keys():
+    if not isinstance(icon, dict) or any(type(icon.get(key)) is not bool for key in DEFAULTS["icon"]):
         raise ValueError("Those aren't icon settings.")
-    if not isinstance(icon["color"], str) or not re.fullmatch(r"#[0-9a-f]{6}", icon["color"]):
-        raise ValueError("That isn't a color.")
-    if any(type(value) is not bool for key, value in icon.items() if key != "color"):
-        raise ValueError("Those aren't icon settings.")
-    return dict(icon)
+    return {key: icon[key] for key in DEFAULTS["icon"]}
 
 
 def run(*args):
@@ -97,7 +94,7 @@ class Identity:
 
     def draw(self, app, result, tool):
         """macOS doesn't let a tool run from inside an app that was changed and isn't signed yet."""
-        run(tool, app, json.dumps(self.icon), self.picture, result)
+        run(tool, app, json.dumps({"color": PURPLE, **self.icon}), self.picture, result)
 
     def dress(self, app, info, staging, tool):
         """Gives a copy that isn't signed yet its name and icon."""
@@ -183,7 +180,7 @@ def answer(action, process, wanted, folder, bundle_id, sign):
             os.replace(folder / "drawing.png", dock)
         if action != "show":
             reply["dock"] = str(dock)
-        return {**reply, "name": identity.name, "icon": identity.icon, "defaults": DEFAULTS, "pending": not identity.is_applied(app),
+        return {**reply, "name": identity.name, "icon": identity.icon, "defaults": DEFAULTS, "current": app.stem, "pending": not identity.is_applied(app),
                 "preview": "data:image/png;base64," + base64.b64encode(dock.read_bytes()).decode()}
 
 
@@ -236,7 +233,8 @@ def finish(app, bundle_id):
         return False
 
     def has_quit():
-        return subprocess.run(["pgrep", "-f", re.escape(f"{app}/Contents/")], capture_output=True).returncode != 0
+        # Not its helpers, because some of them keep running after Beeper quits.
+        return subprocess.run(["pgrep", "-f", re.escape(f"{app}/Contents/MacOS/")], capture_output=True).returncode != 0
 
     if not wait_until(has_quit, 120):
         shutil.rmtree(staging, ignore_errors=True)
@@ -337,7 +335,7 @@ if(!reply.problem)<api>.quitApp()};
 useEffect(()=>{ask(`show`,null,!0);return saveName},[]);
 if(!state)return null;
 if(!state.icon)return jsx(`div`,{className:`description-text-no-padding`,children:state.problem});
-let {icon,problem,pending,preview}=state,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
+let {icon,problem,pending,preview,current}=state,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
 row={display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:8},
 button=(label,onClick,kind=`secondary`)=>jsx(`button`,{type:`button`,disabled:restarting,className:`btn-solid btn-solid-sm btn-solid-${kind}`,onClick,children:label},label),
 detail=(key,label)=>jsxs(`label`,{style:{display:`flex`,alignItems:`center`,gap:6,padding:0,width:`auto`},children:[
@@ -346,12 +344,6 @@ return jsxs(`div`,{style:{display:`flex`,gap:20,padding:`12px 16px`,alignItems:`
 jsx(`img`,{src:preview,alt:`The icon`,draggable:!1,style:{width:112,height:112,flexShrink:0,margin:-8}},`preview`),
 jsxs(`div`,{style:{display:`flex`,flexDirection:`column`,gap:12,flex:1,minWidth:0},children:[
 jsx(`input`,{type:`text`,"aria-label":`App name`,value:typedName,maxLength:40,spellCheck:!1,style:{width:`100%`,maxWidth:260},onChange:event=>typeName(event.target.value)}),
-jsxs(`div`,{style:row,children:[
-...[`#5c21bd`,`#2563eb`,`#0f8a8a`,`#2f8f4e`,`#d97706`,`#d6336c`,`#b42318`,`#33363f`].map(color=>jsx(`button`,{type:`button`,"aria-label":`Color ${color}`,"aria-pressed":icon.color===color,
-onClick:()=>changeIcon({color}),style:{width:22,height:22,padding:0,borderRadius:`50%`,background:color,border:`2px solid var(--color-background-grouped)`,
-outline:icon.color===color?`2px solid ${color}`:`none`}},color)),
-jsx(`input`,{type:`color`,"aria-label":`Any color`,title:`Any color`,value:icon.color,onChange:event=>changeIcon({color:event.target.value}),
-style:{width:34,height:26,padding:0,border:0,background:`none`}},`any`)]}),
 !icon.picture&&jsxs(`div`,{style:{...row,gap:16},children:[detail(`face`,`Face`),detail(`moon`,`Moon`),detail(`stars`,`Stars`)]}),
 jsxs(`div`,{style:row,children:[
 button(icon.picture?`Choose another picture...`:`Choose a picture...`,()=>ask(`picture`,null,!0)),
@@ -359,7 +351,7 @@ icon.picture&&button(`Remove picture`,()=>changeIcon({picture:!1})),
 button(`Reset`,reset)]}),
 problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem}),
 pending&&jsxs(`div`,{style:row,children:[
-jsx(`span`,{className:`description-text-no-padding`,style:{flex:`1 1 180px`},children:`The Dock already shows the new icon. Restart to change the name and icon everywhere.`}),
+jsx(`span`,{className:`description-text-no-padding`,style:{flex:`1 1 180px`},children:`Click Restart to finish. Until then, this app is still called ${current} and only the Dock shows a new icon.`}),
 button(restarting?`Getting ready...`:`Restart`,restart,`primary`)]}),
 beeperIcon!==void 0&&beeperIcon!==`Beeper Squared`&&jsx(`span`,{className:`description-text-no-padding`,
 children:`You chose an icon in Beeper's own App Icon setting. It replaces this one whenever Beeper starts.`})]})]})},
@@ -378,7 +370,7 @@ def name_and_icon(change):
                "<names>,forkIdentityPanel<start>" + PANEL),
         change(1, r"(?P<before>\]\},)(?P<icon>\{title:NAME\(`App Icon`\),canShow:)",
                "<before>{title:`Name and Icon`,items:[{type:`custom`,displayName:`App name and icon`,"
-               "searchKeywords:[`rename`,`dock`,`logo`,`picture`,`color`],component:forkIdentityPanel}]},<icon>"),
+               "searchKeywords:[`rename`,`dock`,`logo`,`picture`],component:forkIdentityPanel}]},<icon>"),
         # The first of Beeper's icons is whatever the app came with, so show that instead of Beeper's own.
         change(1, r"(?P<start>\(\{icon:(?P<choice>NAME),changeIcon:NAME\}\)=>\{let NAME=NAME\.localPrefsStore\.prefs\[NAME\.APP_ICON_LINK\]\?\?(?P<first>NAME)\.link,"
                   r"(?P<picture>NAME)=\(0,(?P<react>NAME)\.useMemo\)\(.{0,500}?,\[(?P=choice)\.link,(?P=choice)\.source\]\))(?P<rest>;return.{0,400}?,src:)(?P=picture)\}",
