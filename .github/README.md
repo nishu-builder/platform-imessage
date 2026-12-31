@@ -2,7 +2,9 @@
 
 # Beeper Nishly
 
-**Nishly is a play on Nightly:** it's downstream of Beeper Nightly, so it's each new Nightly with our changes on top. You get better iMessage, and a few changes to Beeper itself.
+(downstream of Beeper Nightly, which is downstream of Beeper)
+
+Better iMessage for Beeper Desktop, and a few changes to Beeper itself.
 
 This is an unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
 
