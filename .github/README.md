@@ -36,12 +36,12 @@ Disappearing messages work in apps that have them, like Signal and WhatsApp, but
 
 ### Making it yours
 
-- **Call the app whatever you want.** Go to Settings > Appearance > Name and Icon, type a name and click "Restart to rename".
-- **Change the app's icon.** In the same place, put the bubble on white, black, gray, purple, blue or pink, or use any picture you like.
+- **Call the app whatever you want.** Go to Settings > Appearance > App Name, type a name and click "Restart to rename".
+- **Pick an app icon for free.** They're under Settings > Appearance > Beeper Nishly Icons: the bubble on six backgrounds, a sleepy moon icon, or any picture you add.
 - **Pick your own colors and watch the app change as you do.** Go to Settings > Appearance > Your Colors. You can save themes and copy them to another Mac.
 - **Chats have a smaller photo at the top, and the Feedback button is gone.**
 
-Your name and icon survive updates, though a few menu items still say Beeper Nightly. Your themes are saved on your Mac, and logging out of Beeper deletes them. Beeper's own App Icon setting still needs a paid plan.
+Your name and icon survive updates, though a few menu items still say Beeper Nightly. Your themes are saved on your Mac, and logging out of Beeper deletes them. Beeper's own icons, under App Icon, still need a paid plan.
 
 ### Updates
 

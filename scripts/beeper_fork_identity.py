@@ -123,9 +123,8 @@ class Identity:
             (language / "InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleName": self.name}))
         info.setdefault("LSEnvironment", {})["BEEPER_FORK_ICON"] = self.icon_id
 
-    def is_applied(self, app):
-        info = info_of(app)
-        return (app.stem, info["CFBundleDisplayName"], info["LSEnvironment"].get("BEEPER_FORK_ICON")) == (self.name, self.name, self.icon_id)
+    def has_icon(self, app):
+        return info_of(app)["LSEnvironment"].get("BEEPER_FORK_ICON") == self.icon_id
 
 
 def build_drawing_tool(staging):
@@ -153,6 +152,10 @@ def is_updating(bundle_id):
     return subprocess.run(["pgrep", "-f", re.escape(f"{bundle_id}.ShipIt")], capture_output=True).returncode == 0
 
 
+def data_url(picture):
+    return "data:image/png;base64," + base64.b64encode(picture.read_bytes()).decode()
+
+
 def answer(action, process, wanted, folder, bundle_id, sign):
     """Answers the window. `wanted` comes from there, except for the picture, which the main process asks for."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -166,7 +169,7 @@ def answer(action, process, wanted, folder, bundle_id, sign):
             try:
                 if "icon" in wanted:
                     identity.icon = check_icon(wanted["icon"])
-                if wanted.get("reset") is True:
+                if wanted.get("removePicture") is True:
                     identity.chosen_picture.unlink(missing_ok=True)
                 if "name" in wanted:
                     name = check_name(wanted["name"])
@@ -196,9 +199,16 @@ def answer(action, process, wanted, folder, bundle_id, sign):
             os.replace(folder / "drawing.png", dock)
         if action != "show":
             reply["dock"] = str(dock)
-        return {**reply, "name": identity.name, "icon": identity.icon, "defaults": DEFAULTS, "backgrounds": BACKGROUNDS,
-                "hidesBackground": identity.hides_background(app / DRAWING_TOOL), "current": app.stem, "pending": not identity.is_applied(app),
-                "preview": "data:image/png;base64," + base64.b64encode(dock.read_bytes()).decode()}
+        elif wanted.get("icons") is True:
+            moon = Identity(folder)
+            moon.icon["picture"] = False
+            moon.draw(app, folder / "drawing.png", app / DRAWING_TOOL)
+            reply |= {"moon": data_url(folder / "drawing.png"), "bubble": data_url(DEFAULT_PICTURE)}
+            (folder / "drawing.png").unlink()
+        return {**reply, "name": identity.name, "current": app.stem, "icon": identity.icon, "backgrounds": BACKGROUNDS,
+                "iconPending": not identity.has_icon(app), "hasOwnPicture": identity.picture != DEFAULT_PICTURE,
+                "hidesBackground": identity.hides_background(app / DRAWING_TOOL),
+                "preview": data_url(dock)}
 
 
 def prepared(app):
@@ -311,14 +321,14 @@ return canceled||!filePaths[0]?ask(`show`):ask(action,{file:filePaths[0]})}
 """.strip().replace("\n", "")
 
 PANEL = """
-forkIdentityPanel=()=>{
-let {useState,useEffect,useRef}=<react>,{jsx,jsxs}=<jsx>,
+forkIdentityPanel=part=>()=>{
+let {useState,useEffect,useRef}=<react>,{jsx,jsxs}=<jsx>,isIcons=part===`icons`,
 [state,setState]=useState(null),[typedName,setTypedName]=useState(``),[restarting,setRestarting]=useState(!1),
 queue=useRef({last:Promise.resolve(),wanted:null,icon:null,typed:null,timer:0}).current,
 receive=(reply,isNew)=>{
 if(isNew&&reply.icon){queue.icon=reply.icon;setTypedName(reply.name)}
 setState(before=>({...before,problem:null,...reply,icon:queue.icon}));
-if(reply.preview){globalThis.forkIconPreview=reply.preview;globalThis.dispatchEvent(new Event(`fork-icon`))}
+if(isIcons&&reply.preview){globalThis.forkIconPreview=reply.preview;globalThis.dispatchEvent(new Event(`fork-icon`))}
 return reply},
 ask=(action,wanted,isNew)=>queue.last=queue.last.then(()=><api>.forkIdentity(action,wanted?.()))
 .then(reply=>receive(reply,isNew),error=>receive({problem:error.message})),
@@ -326,10 +336,10 @@ save=wanted=>{
 let isWaiting=queue.wanted;
 queue.wanted={...isWaiting,...wanted};
 if(!isWaiting)return ask(`save`,()=>{let latest=queue.wanted;queue.wanted=null;return latest})},
-changeIcon=changes=>{
+changeIcon=(changes,removePicture)=>{
 queue.icon={...queue.icon,...changes};
-setState(before=>({...before,icon:queue.icon}));
-save({icon:queue.icon})},
+setState(before=>({...before,icon:queue.icon,hasOwnPicture:!removePicture&&before.hasOwnPicture}));
+save({icon:queue.icon,...removePicture&&{removePicture}})},
 saveName=()=>{
 clearTimeout(queue.timer);
 let name=queue.typed;
@@ -340,45 +350,53 @@ setTypedName(name);
 clearTimeout(queue.timer);
 queue.typed=name;
 queue.timer=setTimeout(saveName,500)},
-reset=()=>{
-queue.typed=null;
-queue.icon=state.defaults.icon;
-setTypedName(state.defaults.name);
-save({...state.defaults,reset:!0})},
 restart=async()=>{
 setRestarting(!0);
 let reply=await saveName();
 if(!reply?.problem)reply=await ask(`restart`);
 setRestarting(!1);
 if(!reply.problem)<api>.quitApp()};
-useEffect(()=>{ask(`show`,null,!0);return saveName},[]);
+useEffect(()=>{ask(`show`,()=>({icons:isIcons}),!0);return saveName},[]);
 if(!state)return null;
-if(!state.icon)return jsx(`div`,{className:`description-text-no-padding`,children:state.problem});
-let {icon,problem,pending,preview,current,backgrounds,hidesBackground}=state,isRenamed=typedName!==current,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
-row={display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:8},
+let text=(children,key,style)=>jsx(`span`,{className:`description-text-no-padding`,style,children},key),
+{icon,problem,current,iconPending,preview,backgrounds,hidesBackground,hasOwnPicture,bubble,moon}=state,
+alert=problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem},`problem`);
+if(!icon)return alert;
+let row={display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:8},
+box=children=>jsxs(`div`,{style:{display:`flex`,flexDirection:`column`,gap:12,padding:`12px 16px`},children}),
 button=(label,onClick,kind=`secondary`)=>jsx(`button`,{type:`button`,disabled:restarting,className:`btn-solid btn-solid-sm btn-solid-${kind}`,onClick,children:label},label),
+finish=(message,label)=>jsxs(`div`,{style:row,children:[text(message,`message`,{flex:`1 1 180px`}),button(restarting?`Getting ready...`:label,restart,`primary`)]},`finish`);
+if(!isIcons)return box([
+jsx(`input`,{type:`text`,"aria-label":`App name`,value:typedName,maxLength:40,spellCheck:!1,style:{width:`100%`,maxWidth:260},onChange:event=>typeName(event.target.value)},`name`),
+alert,
+typedName!==current&&finish(`This app is still called ${current} until you restart it here. Quitting doesn't rename it.`,`Restart to rename`)]);
+let beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
+background=name=>name===`white`?backgrounds.white:`linear-gradient(${backgrounds[name]},color-mix(in srgb,${backgrounds[name]} 60%,black))`,
+capital=name=>name[0].toUpperCase()+name.slice(1),
+tile=(label,isChosen,onClick,children)=>jsx(`button`,{type:`button`,title:label,"aria-label":label,"aria-pressed":isChosen,disabled:restarting,
+className:`subview-prefs-item`+(isChosen?` subview-prefs-item-selected`:``),onClick,children},label),
+whole=source=>jsx(`img`,{src:source,width:68,height:68,alt:``,draggable:!1}),
+bubbleOn=name=>jsx(`span`,{style:{display:`block`,width:55,height:55,margin:6.5,borderRadius:13,background:background(name),boxShadow:`0 2px 4px #0000002e`},
+children:jsx(`img`,{src:bubble,width:46,height:46,alt:``,draggable:!1,style:{display:`block`,margin:4.5,filter:`none`}})}),
+swatch=name=>jsx(`button`,{type:`button`,title:capital(name),"aria-label":capital(name),"aria-pressed":icon.background===name,disabled:restarting,
+style:{width:22,height:22,minHeight:0,padding:0,borderRadius:6,background:background(name),border:`1px solid rgba(128,128,128,.5)`,
+outline:icon.background===name?`2px solid var(--color-primary)`:`none`,outlineOffset:2},onClick:()=>changeIcon({background:name})},name),
 detail=(key,label)=>jsxs(`label`,{style:{display:`flex`,alignItems:`center`,gap:6,padding:0,width:`auto`},children:[
 jsx(`input`,{type:`checkbox`,checked:icon[key],onChange:event=>changeIcon({[key]:event.target.checked})}),label]},key),
-swatch=([name,color])=>jsx(`button`,{type:`button`,role:`radio`,"aria-checked":icon.background===name,"aria-label":name,title:name[0].toUpperCase()+name.slice(1),disabled:restarting,
-style:{width:26,height:26,padding:0,borderRadius:7,background:color,border:`1px solid rgba(128,128,128,.5)`,outline:icon.background===name?`2px solid var(--color-background-button-primary, #3b82f6)`:`none`,outlineOffset:2},
-onClick:()=>changeIcon({background:name})},name);
-return jsxs(`div`,{style:{display:`flex`,gap:20,padding:`12px 16px`,alignItems:`flex-start`},children:[
-jsx(`img`,{src:preview,alt:`The icon`,draggable:!1,style:{width:112,height:112,flexShrink:0,margin:-8}},`preview`),
-jsxs(`div`,{style:{display:`flex`,flexDirection:`column`,gap:12,flex:1,minWidth:0},children:[
-jsx(`input`,{type:`text`,"aria-label":`App name`,value:typedName,maxLength:40,spellCheck:!1,style:{width:`100%`,maxWidth:260},onChange:event=>typeName(event.target.value)}),
-icon.picture&&!hidesBackground&&jsxs(`div`,{role:`radiogroup`,"aria-label":`Icon background`,style:{...row,gap:10},children:[
-jsx(`span`,{children:`Background`},`label`),...Object.entries(backgrounds).map(swatch)]}),
-!icon.picture&&jsxs(`div`,{style:{...row,gap:16},children:[detail(`face`,`Face`),detail(`moon`,`Moon`),detail(`stars`,`Stars`)]}),
-jsxs(`div`,{style:row,children:[
-button(`Choose a picture...`,()=>ask(`picture`,null,!0)),
-button(icon.picture?`Use the moon icon`:`Use the bubble icon`,()=>changeIcon({picture:!icon.picture})),
-button(`Reset`,reset)]}),
-problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem}),
-pending&&jsxs(`div`,{style:row,children:[
-jsx(`span`,{className:`description-text-no-padding`,style:{flex:`1 1 180px`},children:isRenamed?`This app is still called ${current} until you restart it here. Quitting doesn't rename it.`:`The Dock already shows the new icon. Restart to change it everywhere.`}),
-button(restarting?`Getting ready...`:isRenamed?`Restart to rename`:`Restart to change the icon`,restart,`primary`)]}),
-beeperIcon!==void 0&&beeperIcon!==`Beeper Squared`&&jsx(`span`,{className:`description-text-no-padding`,
-children:`You chose an icon in Beeper's own App Icon setting. It replaces this one whenever Beeper starts.`})]})]})},
+names=Object.keys(backgrounds);
+return jsxs(`div`,{children:[
+jsx(`div`,{className:`subview-prefs-app-icon`,children:jsx(`div`,{className:`prefs-grid-wrapper`,children:jsxs(`div`,{className:`prefs-grid`,children:[
+...names.map(name=>tile(capital(name),icon.picture&&!hasOwnPicture&&icon.background===name,()=>changeIcon({picture:!0,background:name},!0),bubbleOn(name))),
+tile(`Moon`,!icon.picture,()=>changeIcon({picture:!1}),whole(icon.picture?moon:preview)),
+icon.picture&&hasOwnPicture&&tile(`Your picture`,!0,()=>{},whole(preview)),
+jsx(`button`,{type:`button`,title:`Choose a picture`,"aria-label":`Choose a picture`,disabled:restarting,className:`subview-prefs-item subview-prefs-item-custom`,onClick:()=>ask(`picture`,null,!0),children:`+`},`choose`)]})})},`grid`),
+box([
+!icon.picture&&jsxs(`div`,{style:{...row,gap:16},children:[detail(`face`,`Face`),detail(`moon`,`Moon`),detail(`stars`,`Stars`)]},`details`),
+icon.picture&&hasOwnPicture&&!hidesBackground&&jsxs(`div`,{style:{...row,gap:10},children:[jsx(`span`,{children:`Background`},`label`),...names.map(swatch)]},`backgrounds`),
+alert,
+iconPending?finish(`The Dock already shows the new icon. Restart to change it everywhere.`,`Restart to change the icon`):text(`Pick any of these, or use + to add your own picture. No Beeper plan needed.`,`free`),
+beeperIcon&&beeperIcon!==`Beeper Squared`&&text(`You chose an icon in Beeper's own App Icon section. It replaces this one whenever Beeper starts.`,`beeper`)])]})},
+forkNamePanel=forkIdentityPanel(`name`),forkIconsPanel=forkIdentityPanel(`icons`),
 """.strip().replace("\n", "")
 
 
@@ -391,10 +409,15 @@ def name_and_icon(change):
         change(1, r"(?P<names>var NAME,NAME,NAME,NAME,NAME)(?P<start>;function NAME\(\)\{return\(NAME=NAME\(\(\(\)=>\{.{0,300}?"
                   r"(?P<jsx>NAME)=NAME\(\),NAME=NAME=>logger\.log\(`\[AppIconPrefs\]::changeIcon \$\{NAME\}`\),)"
                   r"(?=NAME=\(\)=>\{let NAME=\(0,(?P<react>NAME)\.useContext\).{0,400}?(?P<store>NAME)\.removeToast\(.{0,400}?(?P<api>NAME)\.resetAppIcon\(\))",
-               "<names>,forkIdentityPanel<start>" + PANEL),
+               "<names>,forkIdentityPanel,forkNamePanel,forkIconsPanel<start>" + PANEL),
         change(1, r"(?P<before>\]\},)(?P<icon>\{title:NAME\(`App Icon`\),canShow:)",
-               "<before>{title:`Name and Icon`,items:[{type:`custom`,displayName:`App name and icon`,"
-               "searchKeywords:[`rename`,`dock`,`logo`,`picture`],component:forkIdentityPanel}]},<icon>"),
+               "<before>{title:`App Name`,items:[{type:`custom`,displayName:`App name`,searchKeywords:[`rename`],component:forkNamePanel}]},"
+               "{title:`Beeper Nishly Icons (Free)`,items:[{type:`custom`,displayName:`Beeper Nishly icons`,"
+               "searchKeywords:[`app icon`,`dock`,`logo`,`picture`,`background`],component:forkIconsPanel}]},<icon>"),
+        # The first of Beeper's icons is the app's own, so clicking it while it's in use has nothing to
+        # do. Beeper would ask for its plan first. Everything else there still does.
+        change(1, r"(?P<start>NAME=(?P<choice>NAME)=>\{if\(!(?P<store>NAME)\.features\[NAME\.CUSTOM_APP_ICON\]\.use\)\{)(?P<rest>.{0,300}?,(?P=choice)\.link,(?P=choice)===(?P<first>NAME)\)\})",
+               "<start>if(<choice>===<first>&&(<store>.localPrefsStore.prefs.app_icon_link||<first>.link)===<first>.link)return;<rest>"),
         # The first of Beeper's icons is whatever the app came with, so show that instead of Beeper's own.
         change(1, r"(?P<start>\(\{icon:(?P<choice>NAME),changeIcon:NAME\}\)=>\{let NAME=NAME\.localPrefsStore\.prefs\[NAME\.APP_ICON_LINK\]\?\?(?P<first>NAME)\.link,"
                   r"(?P<picture>NAME)=\(0,(?P<react>NAME)\.useMemo\)\(.{0,500}?,\[(?P=choice)\.link,(?P=choice)\.source\]\))(?P<rest>;return.{0,400}?,src:)(?P=picture)\}",
