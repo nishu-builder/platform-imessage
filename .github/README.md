@@ -1,3 +1,5 @@
+<img src="./icon.png" alt="The Beeper Nishly icon, a rainbow speech bubble" width="128">
+
 # Beeper Nishly
 
 Better iMessage for Beeper Desktop, and a few changes to Beeper itself. This is an unofficial fork of [beeper/platform-imessage](https://github.com/beeper/platform-imessage), the library behind iMessage in Beeper Desktop on a Mac. It isn't made or supported by Beeper.
