@@ -14,6 +14,8 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 
 ## Added features
 
+<img src="./features.svg" alt="Slides showing some of the added features: text and photos sent as one message, marking a chat unread from any message, copying several messages, finding your own chat, your own colors, and free app icons" width="100%">
+
 ### iMessage
 
 - **Send text with a photo, video or file, and it arrives as one message.** Regular Beeper sends two, with the text first.
