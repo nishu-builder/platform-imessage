@@ -18,7 +18,12 @@ extension EventWatcher {
         var eventsToSend = [ServerEvent]()
         var changes = 0
 
-        for (chatGUID, currentState) in currentChatStates {
+        for (chatGUID, latestState) in currentChatStates {
+            var currentState = latestState
+            if currentState.isUnread, let previous = chatStates[chatGUID]?.state {
+                // A new unread message doesn't undo what was read before it.
+                currentState.lastReadMessageTimestamp = max(currentState.lastReadMessageTimestamp, previous.lastReadMessageTimestamp)
+            }
             guard chatStates[chatGUID]?.state != currentState else {
                 // Unread state didn't change, so a state sync is unnecessary.
                 continue
@@ -36,6 +41,9 @@ extension EventWatcher {
             let isUnread = currentState.isUnread
             let markedUnreadUpdatedAt = Int(fresh.lastUpdated.timeIntervalSince1970 * 1000)
             var patch: JSONObject = [
+                // Desktop ignores `unreadCount` if this is older than what it
+                // has, and counts any new message that is newer than this. So it
+                // has to include messages that were read on another device.
                 "lastReadMessageSortKey": lastReadMessageSortKey,
 
                 // The renderer avoids sending a read receipt if it can see that

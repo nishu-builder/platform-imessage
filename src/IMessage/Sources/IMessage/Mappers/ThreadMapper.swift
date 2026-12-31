@@ -9,6 +9,7 @@ enum ThreadMapper {
         var latestMessagesByChatGUID: [String: [PlatformSDK.Message]]
         var latestMessageServicesByChatGUID: [String: String]
         var unreadCounts: [Int: Int]
+        var latestReadMessageDates: [Int: Int]
         var dndState: Set<String>
         var currentUser: PlatformSDK.CurrentUser
         var accountID: String
@@ -57,7 +58,10 @@ enum ThreadMapper {
             ) ? ["isSMS": true] : nil,
             unreadCount: unreadCount,
             isMarkedUnread: isUnread,
-            lastReadMessageSortKey: appleDateMilliseconds(chat.lastReadMessageTimestamp)
+            lastReadMessageSortKey: appleDateMilliseconds(
+                // See ChatState.lastReadMessageTimestamp.
+                max(chat.lastReadMessageTimestamp ?? 0, context.latestReadMessageDates[chat.rowID] ?? 0)
+            )
         )
     }
 

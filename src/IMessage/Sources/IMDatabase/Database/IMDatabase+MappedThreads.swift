@@ -80,6 +80,36 @@ public extension IMDatabase {
         }
     }
 
+    /// The date of each chat's newest read incoming message.
+    func latestReadMessageDates(chatRowIDs: [Int]) throws -> [Int: Int] {
+        guard !chatRowIDs.isEmpty else { return [:] }
+        let sql = """
+        SELECT
+          c.ROWID, m.date
+        FROM
+          chat c
+          CROSS JOIN message m ON m.ROWID = (
+            SELECT cm.message_id
+            FROM chat_message_join cm
+            CROSS JOIN message m ON m.ROWID = cm.message_id
+            WHERE cm.chat_id = c.ROWID
+              AND m.is_read = 1
+              AND \(unreadCandidatePredicateSQL)
+            ORDER BY cm.message_date DESC, cm.message_id DESC
+            LIMIT 1
+          )
+        WHERE
+          c.ROWID IN (\(chatRowIDs.map { _ in "?" }.joined(separator: ", ")))
+        """
+        let statement = try Statement.prepare(escapedSQL: sql, for: database)
+        try statement.bind(chatRowIDs.map { $0 as any SQLiteBindable })
+        return try statement.mapRowsUntilDone { row in
+            (try row[0].expectConverting(Int.self), try row[1].expectConverting(Int.self))
+        }.reduce(into: [:]) { result, pair in
+            result[pair.0] = pair.1
+        }
+    }
+
     func mappedUnreadCounts(chatRowIDs: [Int]) throws -> [Int: Int] {
         guard !chatRowIDs.isEmpty else { return [:] }
         let placeholders = chatRowIDs.map { _ in "?" }.joined(separator: ", ")

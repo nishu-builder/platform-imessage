@@ -54,6 +54,9 @@ private let queryCases: [QueryCase] = [
         _ = try $0.mappedUnreadCounts(chatRowIDs: [Synthetic.smallChatRowID])
     },
     QueryCase("mappedUnreadCounts huge chat", budget: 4_000, heavyUnreadBudget: 1_000_000) { _ = try $0.mappedUnreadCounts(chatRowIDs: [Synthetic.hugeChatRowID]) },
+    QueryCase("latestReadMessageDates page", budget: 7_000, heavyUnreadBudget: 2_000_000) {
+        _ = try $0.latestReadMessageDates(chatRowIDs: pageChatRowIDs)
+    },
     QueryCase("isThreadRead huge chat", budget: 2_000) { _ = try $0.isThreadRead(chatGUID: hugeChat) },
     QueryCase("chatStates", budget: 40_000) { _ = try $0.chatStates() },
     QueryCase("chats", budget: 10_000) { _ = try $0.chats() },

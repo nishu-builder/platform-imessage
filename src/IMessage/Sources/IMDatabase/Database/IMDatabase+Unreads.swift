@@ -3,6 +3,9 @@ import IMessageCore
 
 public struct ChatState: Equatable {
     public var isUnread: Bool
+    /// The later of the chat's own last-read time and the date of its newest
+    /// incoming message, if that one is read. Reading on another device marks
+    /// the messages as read, but often leaves the chat's time as it was.
     public var lastReadMessageTimestamp: Date
 
     public init(isUnread: Bool, lastReadMessageTimestamp: Date) {
@@ -51,10 +54,19 @@ public extension IMDatabase {
 private let unreadStatesQuery = """
     SELECT
         c.guid AS chat_guid,
-        \(latestMessageUnreadExpression(chatIDExpression: "c.ROWID")) AS is_unread,
-        c.last_read_message_timestamp
+        COALESCE(latest.is_read = 0, 0) AS is_unread,
+        MAX(c.last_read_message_timestamp, CASE WHEN latest.is_read = 1 THEN latest.date ELSE 0 END) AS last_read
     FROM
         chat c
+        LEFT JOIN message latest ON latest.ROWID = (
+            SELECT cm.message_id
+            FROM chat_message_join cm
+            INNER JOIN message m ON m.ROWID = cm.message_id
+            WHERE cm.chat_id = c.ROWID
+              AND \(unreadCandidatePredicateSQL)
+            ORDER BY cm.message_date DESC, cm.message_id DESC
+            LIMIT 1
+        )
     WHERE EXISTS (
         SELECT 1
         FROM chat_message_join cm
@@ -64,19 +76,13 @@ private let unreadStatesQuery = """
 
 private let threadUnreadQuery = """
     SELECT
-        \(latestMessageUnreadExpression(chatIDExpression: "?")) AS is_unread
-    """
-
-private func latestMessageUnreadExpression(chatIDExpression: String) -> String {
-    """
-    COALESCE((
+        COALESCE((
             SELECT m.is_read = 0
             FROM chat_message_join cm
             INNER JOIN message m ON m.ROWID = cm.message_id
-            WHERE cm.chat_id = \(chatIDExpression)
+            WHERE cm.chat_id = ?
               AND \(unreadCandidatePredicateSQL)
             ORDER BY cm.message_date DESC, cm.message_id DESC
             LIMIT 1
-        ), 0)
+        ), 0) AS is_unread
     """
-}

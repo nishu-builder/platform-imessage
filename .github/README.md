@@ -22,6 +22,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 - **Send up to 10 photos at once, with or without text, and they arrive as one message too.** This doesn't work yet for replies, scheduled messages, or SMS and RCS chats, or if one of them is a GIF, a video or another file. Those still go out one by one.
 - **Photos that are only in iCloud load by themselves** when you open a chat or scroll up. In regular Beeper you have to click each one.
 - **You can use Messages while Beeper is open.** Beeper runs its own hidden copy, so it no longer takes over yours or hides it from the Dock and ⌘-Tab.
+- **Chats you read on your phone show as read in Beeper too.** Some used to stay unread.
 
 You'll still see a photo and its text as two bubbles, in Beeper and in Messages. That's just how they're drawn. In RCS chats, though, Messages really does send two.
 
@@ -61,6 +62,7 @@ Most of this is new, so expect a few rough edges.
 | --- | --- |
 | Sending photos and text together | [`src/api.ts`](../src/api.ts), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
 | Loading photos from iCloud | [`PlatformAPI+MissingPhotos.swift`](../src/IMessage/Sources/IMessage/PlatformAPI+MissingPhotos.swift) |
+| Chats read on another device | [`IMDatabase+Unreads.swift`](../src/IMessage/Sources/IMDatabase/Database/IMDatabase+Unreads.swift), [`EventWatcher+Unreads.swift`](../src/IMessage/Sources/IMessage/EventWatcher/EventWatcher+Unreads.swift) |
 | Beeper's own copy of Messages | [`OwnMessagesRecord.swift`](../src/IMessage/Sources/IMessage/Messages/OwnMessagesRecord.swift), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
 | Changes to Beeper's interface | [`scripts/beeper_fork_interface.py`](../scripts/beeper_fork_interface.py) |
 | Your own colors | [`scripts/beeper_fork_themes.py`](../scripts/beeper_fork_themes.py) |

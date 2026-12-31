@@ -1347,6 +1347,7 @@ extension PlatformAPI {
             ),
             latestMessageServicesByChatGUID: latestMessageRowsByChatGUID.compactMapValues { $0.service?.nonEmpty },
             unreadCounts: try db.mappedUnreadCounts(chatRowIDs: chatRowIDs),
+            latestReadMessageDates: try db.latestReadMessageDates(chatRowIDs: chatRowIDs),
             dndState: permanentDNDThreadIDs(),
             currentUser: currentUser,
             accountID: accountID
