@@ -8,7 +8,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 
 **[Set it up](../FORK.md)** · [Original README](../readme.md)
 
-## What we've added
+## Added features
 
 ### iMessage
 
