@@ -270,9 +270,10 @@ def finish(app, bundle_id):
 
 # The main process only passes on these four actions, and asks for the picture itself, so the window
 # can't name a file or a program. `restart` prepares the new copy, and the window then quits as usual.
+# When the app opens, the Dock shows an icon chosen since the app was built. An older one is left over.
 IN_MAIN_PROCESS = """
 forkIdentity:(()=>{
-let {execFile}=process.getBuiltinModule(`child_process`),{readdirSync}=process.getBuiltinModule(`fs`),
+let {execFile}=process.getBuiltinModule(`child_process`),{readdirSync,statSync}=process.getBuiltinModule(`fs`),
 {BEEPER_FORK_SCRIPT:script,BEEPER_FORK_ICON:builtIcon,BEEPER_USER_DATA_DIR:dataFolder}=process.env,
 ask=(action,wanted)=>new Promise(resolve=>{
 let child=execFile(script,[`--identity`,action,String(process.pid)],{maxBuffer:1e7},(error,stdout,stderr)=>{
@@ -285,7 +286,8 @@ child.stdin?.on(`error`,()=>{});
 child.stdin?.end(JSON.stringify(wanted??{}))});
 try{
 let chosen=readdirSync(`${dataFolder}/identity`).find(file=>/^dock-\\w+\\.png$/.test(file));
-if(chosen&&chosen!==`dock-${builtIcon}.png`)<app>.dock?.setIcon(`${dataFolder}/identity/${chosen}`)
+if(chosen&&chosen!==`dock-${builtIcon}.png`&&statSync(`${dataFolder}/identity/${chosen}`).mtimeMs>statSync(`${process.resourcesPath}/../Info.plist`).mtimeMs)
+<app>.dock?.setIcon(`${dataFolder}/identity/${chosen}`)
 }catch{}
 return async(action,wanted)=>{
 if(![`show`,`save`,`picture`,`restart`].includes(action))throw Error(`Unknown action`);
