@@ -278,6 +278,15 @@ def app_version(app):
     return plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
 
 
+def check_not_older(source, copies):
+    """The copy updates itself, so it can be newer than the installed Nightly. Its data may not work in an older Beeper."""
+    for app in copies:
+        ours, theirs = app_version(app), app_version(source)
+        if [int(n) for n in re.findall(r"\d+", theirs)] < [int(n) for n in re.findall(r"\d+", ours)]:
+            sys.exit(f"{app.stem} is on Beeper {ours}, but {source} is still {theirs}. "
+                     "Open Beeper Nightly and let it update, then try again. Nothing was changed.")
+
+
 def update(download):
     """Prints the path of a zip that has these changes, made from a Beeper Nightly update."""
     UPDATES.mkdir(parents=True, exist_ok=True)
@@ -361,6 +370,7 @@ def main():
         sys.exit(__doc__.strip())
     if not SOURCE.exists():
         sys.exit(f"{SOURCE} isn't installed. Get it from https://www.beeper.com/download/nightly")
+    check_not_older(SOURCE, installed_copies())
     if sys.argv[1:] == ["--check"]:
         patch_archive((SOURCE / "Contents/Resources/app.asar").read_bytes(), json.loads((REPO / "package.json").read_text())["version"])
         print("This Beeper Nightly works with this fork.")

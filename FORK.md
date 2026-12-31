@@ -67,6 +67,7 @@ To rebuild by hand, quit the copy, update Beeper Nightly, pull this repo, and ru
 - **"Update failed"**: see `update.log` in the logs folder below.
 - **"Beeper could not be updated automatically"**: a copy built before it could update itself shows this. Quit it and run `scripts/beeper-fork` again.
 - **"This Beeper version is different"**: Beeper changed the code this patches, so `PATCHES` in `scripts/beeper-fork` needs updating.
+- **"... is on Beeper ..., but ... is still ..."**: your copy has updated itself past the Beeper Nightly in `/Applications`. Open Nightly and let it update first, because an older Beeper may not be able to use the copy's data.
 - **"Leaving out ..."**: the same, for a change to Beeper's interface. The copy works without it. To bring it back, update `scripts/beeper_fork_interface.py`.
 - **Logs**: `~/Library/Application Support/BeeperForkTest/logs/platform-imessage.log`. They can contain names and phone numbers, so don't post them publicly.
 
