@@ -10,96 +10,51 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 
 ## What we've added
 
-| | Beeper Nightly | Beeper Nishly |
-| --- | --- | --- |
-| **Photos with text** | Two messages, text first | One iMessage: the photo, then the text |
-| **Several photos** | A message for each photo, and one for the text | One iMessage with 2 to 10 photos, then the text |
-| **Photos that are only in iCloud** | A placeholder until you click it | They download when you open a chat or scroll back to them |
-| **Using Messages yourself** | Beeper controls your Messages, and hides it from the Dock and ⌘-Tab | Beeper runs its own hidden Messages, and leaves yours alone |
-| **Copying several messages** | Dragging across them copies plain text without names | Dragging across them selects the messages, and copying includes who wrote what |
-| **Marking as unread** | From a menu, often without a number | Also ⌥-click a message or a chat, and it always shows a number |
-| **Unread filter** | A chat leaves the list as soon as you open it | The chat you have open stays in the list |
-| **Searching for yourself in ⌘K** | Your groups come first, because you're in them | Chats with only you come first |
-| **⇧⌘N** | A new group | A new chat with disappearing messages |
-| **App name and icon** | The icon can be changed on a paid plan | Choose a name, and any picture for the icon, in Settings > Appearance |
-| **Colors** | Presets, or a CSS file you write | Also your own, in Settings > Appearance, and the app changes as you pick them |
-| **Top of a chat** | A large photo and a Feedback button | A smaller photo and no button |
-| **Updates** | From Beeper | From Beeper, with these changes added on your Mac before installing |
+### iMessage
 
-### Photos with text
+- **Send text with a photo, video or file, and it arrives as one message.** Regular Beeper sends two, with the text first.
+- **Send up to 10 photos at once, with or without text, and they arrive as one message too.** This doesn't work yet for replies, scheduled messages, or SMS and RCS chats, or if one of them is a GIF, a video or another file. Those still go out one by one.
+- **Photos that are only in iCloud load by themselves** when you open a chat or scroll up. In regular Beeper you have to click each one.
+- **You can use Messages while Beeper is open.** Beeper runs its own hidden copy, so it no longer takes over yours or hides it from the Dock and ⌘-Tab.
 
-- Beeper and Messages still draw the photo and its text as two bubbles. The recipient gets one message.
-- Several photos still go out separately in replies, scheduled messages, and SMS or RCS chats, or if they include a GIF, a video or another file.
-- In an RCS chat, Messages itself sends a photo and its text as two messages.
+You'll still see a photo and its text as two bubbles, in Beeper and in Messages. That's just how they're drawn. In RCS chats, though, Messages really does send two.
 
-### Photos that are only in iCloud
+Photos won't load by themselves in unread chats or while your screen is locked, and videos never do. If you haven't given Beeper access to Contacts, you'll usually get one photo each time you open a chat. You can also [turn this off](../FORK.md#turn-off-photo-downloads).
 
-- Opening a chat downloads up to five missing photos from its last 50 messages. Scrolling back downloads the ones you reach, newest first, with at most ten waiting.
-- Scrolling back is the newest part, and hasn't had much use yet.
-- Videos and unread chats are skipped, and nothing downloads while the screen is locked.
-- Without Contacts access, usually only one photo downloads per visit.
-- You can [turn this off](../FORK.md#turn-off-photo-downloads).
+If you get two notifications for every message, one is from Messages, which can send them even after you quit it. Turn it off in System Settings > Notifications > Messages. You then won't get any while Beeper is closed.
 
-### Using Messages yourself
+### Getting around
 
-- If you open Messages and macOS shows you Beeper's, Beeper leaves that one to you and starts another for itself.
-- If Beeper crashes, its hidden Messages is closed the next time Beeper needs one.
+- **Drag across messages to select them, then press ⌘C.** The copied text says who wrote what.
+- **⌥-click a message to mark the chat unread from there,** like in Slack. ⌥-click a chat in the left bar to mark it unread too.
+- **Chats you mark unread show a number:** how many you've received from the message you clicked on, or 1 if you clicked the chat.
+- **The chat you're reading stays put when you filter by unread.** It used to vanish as soon as you clicked it.
+- **Search for "me" or your own name in ⌘K and your chats with yourself come up first,** not every group you're in.
+- **Press ⇧⌘N to start a chat with disappearing messages.** ⌘N still starts a regular chat or a group.
 
-- Messages can still show its own notifications, even after you quit it. If you get two for each message, turn off **Allow notifications** for Messages in System Settings > Notifications. You then won't get any while Beeper is closed.
+Disappearing messages work in apps that have them, like Signal and WhatsApp, but not in iMessage. They're deleted after 24 hours, which you can change in the chat's info. If you already have a chat with that person, this turns it on there, for both of you. In a new chat, wait until Beeper says it's on before you write.
 
-The changes to Beeper's interface, from here to Updates, are new and haven't had much use yet.
+### Making it yours
 
-### Copying several messages
+- **Call the app whatever you want and use any picture as its icon.** Go to Settings > Appearance > Name and Icon, then click "Restart to rename".
+- **Pick your own colors and watch the app change as you do.** Go to Settings > Appearance > Your Colors. You can save themes and copy them to another Mac.
+- **Chats have a smaller photo at the top, and the Feedback button is gone.**
 
-- Drag from one message to another, then press ⌘C. Dragging within one message still selects only its text.
-- Clicking a message and ⇧-clicking another also works, as it does in Beeper.
-
-### Marking as unread
-
-- ⌥-click a message to mark the chat unread from there. In iMessage, and other networks that Beeper runs on your Mac, that marks the whole chat, but still counts the messages from there.
-- ⌥-click a chat in the list to mark it unread. It shows 1 instead of no number.
-
-### Unread filter
-
-- With the filter on, the chat you have open keeps its place in the list. It leaves when you open another one.
-
-### Searching for yourself
-
-- Type "me", or the start of your first, last or full name. Several of your own chats are listed newest first.
-
-### App name and icon
-
-- Open Settings > Appearance > Name and Icon. Use any picture, or the moon icon, where you can turn the face, moon and stars on or off. The Dock icon changes right away. The name, and the icon everywhere else, change after you click "Restart to rename" there. Quitting doesn't rename it.
-- Updates keep your choice. A few items in the menus still say Beeper Nightly.
-- Beeper's own App Icon setting is separate, and still needs a paid plan.
-
-### Your own colors
-
-- Open Settings > Appearance > Your Colors, or press ⌘K and type "Edit colors". Light and dark mode have separate colors.
-- Text and accent colors that would be hard to read are adjusted.
-- You can name and save themes, or copy one to another Mac. They're kept on your Mac, and logging out of Beeper deletes them.
-
-### Disappearing messages
-
-- ⇧⌘N lists only accounts that have chats with this setting, such as Signal and WhatsApp. iMessage doesn't have it.
-- Messages disappear after 24 hours. You can change that in the chat's info.
-- It's a setting of the chat, not of your messages. If you already have a chat with that person, it's turned on there, for both of you.
-- In a brand new chat it takes a moment. Wait for Beeper to say it's on before you write.
-- ⌘N works as before, and is where to start a new group.
+Your name and icon survive updates, though a few menu items still say Beeper Nightly. Your themes are saved on your Mac, and logging out of Beeper deletes them. Beeper's own App Icon setting still needs a paid plan.
 
 ### Updates
 
-- When there's a new Nightly, Beeper Nishly downloads it, adds these changes, runs the tests, and then offers **Relaunch now**. Nothing else runs in the background.
-- If Beeper changed a part of its interface that one of these changes needs, that change is left out, and `update.log` says which.
-- If the iMessage changes don't fit the new version, you keep the one you have. [How updates work](../FORK.md#updates).
+When a new Beeper Nightly comes out, Beeper Nishly downloads it, adds all of this back in, runs the tests and shows **Relaunch now**. If something on this page stops working with a new version, it's left out until we fix it. If the iMessage part stops working, you stay on the version you have. [More about updates](../FORK.md#updates)
+
+Most of this is new, so expect a few rough edges.
 
 ## What's in the code
 
 | Change | Where |
 | --- | --- |
-| Photos with text | [`src/api.ts`](../src/api.ts), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
-| Photo downloads | [`PlatformAPI+MissingPhotos.swift`](../src/IMessage/Sources/IMessage/PlatformAPI+MissingPhotos.swift) |
-| Separate Messages | [`OwnMessagesRecord.swift`](../src/IMessage/Sources/IMessage/Messages/OwnMessagesRecord.swift), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
+| Sending photos and text together | [`src/api.ts`](../src/api.ts), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
+| Loading photos from iCloud | [`PlatformAPI+MissingPhotos.swift`](../src/IMessage/Sources/IMessage/PlatformAPI+MissingPhotos.swift) |
+| Beeper's own copy of Messages | [`OwnMessagesRecord.swift`](../src/IMessage/Sources/IMessage/Messages/OwnMessagesRecord.swift), [`MessagesController.swift`](../src/IMessage/Sources/IMessage/Messages/MessagesController.swift) |
 | Changes to Beeper's interface | [`scripts/beeper_fork_interface.py`](../scripts/beeper_fork_interface.py) |
 | Your own colors | [`scripts/beeper_fork_themes.py`](../scripts/beeper_fork_themes.py) |
 | App name and icon | [`scripts/beeper_fork_identity.py`](../scripts/beeper_fork_identity.py), [`scripts/beeper-fork-icon.swift`](../scripts/beeper-fork-icon.swift) |
