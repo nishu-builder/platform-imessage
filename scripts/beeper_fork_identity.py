@@ -1,8 +1,8 @@
 """The copy's name and icon, and the settings for them that scripts/beeper-fork adds to the copy.
 
 The choice is in the `identity` folder in the copy's data: settings.json and, for a chosen picture,
-picture.png. Without one, the picture is beeper-fork-icon.png here. Every build and update reads it. The window can only ask for the actions in `answer`,
-which check everything that they save.
+picture.png. Without one, the picture is beeper-fork-icon.png here. Every build and update reads
+it. The window can only ask for the actions in `answer`, which check everything that they save.
 
 macOS signs an app's name and icon together with its code, so changing them means signing the copy
 again. That happens at a restart. Until then only the Dock shows the new icon.
@@ -22,9 +22,10 @@ import time
 import unicodedata
 from pathlib import Path
 
-PURPLE = "#5c21bd"
+PURPLE = "#5c21bd"  # always behind the moon icon
+BACKGROUNDS = {"white": "#ffffff", "black": "#2b2638", "gray": "#8e8e93", "purple": PURPLE, "blue": "#2563eb", "pink": "#f472b6"}
 DEFAULT_PICTURE = Path(__file__).with_name("beeper-fork-icon.png")
-DEFAULTS = {"name": "Beeper Nishly", "icon": {"face": True, "moon": True, "stars": True, "picture": True}}
+DEFAULTS = {"name": "Beeper Nishly", "icon": {"background": "white", "face": True, "moon": True, "stars": True, "picture": True}}
 DRAWING_TOOL = Path("Contents/Resources/beeper-fork-icon")
 LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
@@ -44,7 +45,10 @@ def check_name(name):
 
 
 def check_icon(icon):
-    if not isinstance(icon, dict) or any(type(icon.get(key)) is not bool for key in DEFAULTS["icon"]):
+    if not isinstance(icon, dict):
+        raise ValueError("Those aren't icon settings.")
+    icon = {**DEFAULTS["icon"], **icon}  # older settings have no background
+    if icon["background"] not in list(BACKGROUNDS) or any(type(icon[key]) is not bool for key in ("face", "moon", "stars", "picture")):
         raise ValueError("Those aren't icon settings.")
     return {key: icon[key] for key in DEFAULTS["icon"]}
 
@@ -78,6 +82,12 @@ class Identity:
     def picture(self):
         return self.chosen_picture if self.chosen_picture.is_file() else DEFAULT_PICTURE
 
+    def hides_background(self, tool):
+        """Whether the picture covers the whole icon, as a photo does."""
+        with contextlib.suppress(ValueError):  # a copy built before this can't tell
+            return self.picture != DEFAULT_PICTURE and run(tool, "--covers", self.picture) == b"yes\n"
+        return False
+
     @property
     def icon_id(self):
         picture = self.picture.read_bytes() if self.icon["picture"] else b""
@@ -98,7 +108,8 @@ class Identity:
 
     def draw(self, app, result, tool):
         """macOS doesn't let a tool run from inside an app that was changed and isn't signed yet."""
-        run(tool, app, json.dumps({"color": PURPLE, **self.icon}), self.picture, result)
+        color = BACKGROUNDS[self.icon["background"]] if self.icon["picture"] else PURPLE
+        run(tool, app, json.dumps({**self.icon, "color": color}), self.picture, result)
 
     def dress(self, app, info, staging, tool):
         """Gives a copy that isn't signed yet its name and icon."""
@@ -185,7 +196,8 @@ def answer(action, process, wanted, folder, bundle_id, sign):
             os.replace(folder / "drawing.png", dock)
         if action != "show":
             reply["dock"] = str(dock)
-        return {**reply, "name": identity.name, "icon": identity.icon, "defaults": DEFAULTS, "current": app.stem, "pending": not identity.is_applied(app),
+        return {**reply, "name": identity.name, "icon": identity.icon, "defaults": DEFAULTS, "backgrounds": BACKGROUNDS,
+                "hidesBackground": identity.hides_background(app / DRAWING_TOOL), "current": app.stem, "pending": not identity.is_applied(app),
                 "preview": "data:image/png;base64," + base64.b64encode(dock.read_bytes()).decode()}
 
 
@@ -342,19 +354,24 @@ if(!reply.problem)<api>.quitApp()};
 useEffect(()=>{ask(`show`,null,!0);return saveName},[]);
 if(!state)return null;
 if(!state.icon)return jsx(`div`,{className:`description-text-no-padding`,children:state.problem});
-let {icon,problem,pending,preview,current}=state,isRenamed=typedName!==current,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
+let {icon,problem,pending,preview,current,backgrounds,hidesBackground}=state,isRenamed=typedName!==current,beeperIcon=<store>.localPrefsStore.prefs.app_icon_link,
 row={display:`flex`,flexWrap:`wrap`,alignItems:`center`,gap:8},
 button=(label,onClick,kind=`secondary`)=>jsx(`button`,{type:`button`,disabled:restarting,className:`btn-solid btn-solid-sm btn-solid-${kind}`,onClick,children:label},label),
 detail=(key,label)=>jsxs(`label`,{style:{display:`flex`,alignItems:`center`,gap:6,padding:0,width:`auto`},children:[
-jsx(`input`,{type:`checkbox`,checked:icon[key],onChange:event=>changeIcon({[key]:event.target.checked})}),label]},key);
+jsx(`input`,{type:`checkbox`,checked:icon[key],onChange:event=>changeIcon({[key]:event.target.checked})}),label]},key),
+swatch=([name,color])=>jsx(`button`,{type:`button`,role:`radio`,"aria-checked":icon.background===name,"aria-label":name,title:name[0].toUpperCase()+name.slice(1),disabled:restarting,
+style:{width:26,height:26,padding:0,borderRadius:7,background:color,border:`1px solid rgba(128,128,128,.5)`,outline:icon.background===name?`2px solid var(--color-background-button-primary, #3b82f6)`:`none`,outlineOffset:2},
+onClick:()=>changeIcon({background:name})},name);
 return jsxs(`div`,{style:{display:`flex`,gap:20,padding:`12px 16px`,alignItems:`flex-start`},children:[
 jsx(`img`,{src:preview,alt:`The icon`,draggable:!1,style:{width:112,height:112,flexShrink:0,margin:-8}},`preview`),
 jsxs(`div`,{style:{display:`flex`,flexDirection:`column`,gap:12,flex:1,minWidth:0},children:[
 jsx(`input`,{type:`text`,"aria-label":`App name`,value:typedName,maxLength:40,spellCheck:!1,style:{width:`100%`,maxWidth:260},onChange:event=>typeName(event.target.value)}),
+icon.picture&&!hidesBackground&&jsxs(`div`,{role:`radiogroup`,"aria-label":`Icon background`,style:{...row,gap:10},children:[
+jsx(`span`,{children:`Background`},`label`),...Object.entries(backgrounds).map(swatch)]}),
 !icon.picture&&jsxs(`div`,{style:{...row,gap:16},children:[detail(`face`,`Face`),detail(`moon`,`Moon`),detail(`stars`,`Stars`)]}),
 jsxs(`div`,{style:row,children:[
-button(icon.picture?`Choose another picture...`:`Choose a picture...`,()=>ask(`picture`,null,!0)),
-icon.picture&&button(`Use the moon icon`,()=>changeIcon({picture:!1})),
+button(`Choose a picture...`,()=>ask(`picture`,null,!0)),
+button(icon.picture?`Use the moon icon`:`Use the bubble icon`,()=>changeIcon({picture:!icon.picture})),
 button(`Reset`,reset)]}),
 problem&&jsx(`div`,{role:`alert`,style:{color:`var(--color-background-button-danger)`},children:problem}),
 pending&&jsxs(`div`,{style:row,children:[

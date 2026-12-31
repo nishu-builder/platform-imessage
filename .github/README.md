@@ -36,7 +36,8 @@ Disappearing messages work in apps that have them, like Signal and WhatsApp, but
 
 ### Making it yours
 
-- **Call the app whatever you want and use any picture as its icon.** Go to Settings > Appearance > Name and Icon, then click "Restart to rename".
+- **Call the app whatever you want.** Go to Settings > Appearance > Name and Icon, type a name and click "Restart to rename".
+- **Change the app's icon.** In the same place, put the bubble on white, black, gray, purple, blue or pink, or use any picture you like.
 - **Pick your own colors and watch the app change as you do.** Go to Settings > Appearance > Your Colors. You can save themes and copy them to another Mac.
 - **Chats have a smaller photo at the top, and the Feedback button is gone.**
 

@@ -1,6 +1,7 @@
 // Draws the copy's icon, from the settings that beeper_fork_identity.py checks and saves.
 //   beeper-fork-icon <app> <settings> <picture.png> <iconset folder or .png>   draws it around the logo of the Beeper in <app>
 //   beeper-fork-icon --picture <any picture> <picture.png>                     makes a chosen picture small and safe to keep
+//   beeper-fork-icon --covers <picture.png>                                    says whether it hides the background
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -79,7 +80,8 @@ func gradient(_ hex: String) -> NSGradient {
     if hex != "#5c21bd", let number = Int(hex.dropFirst(), radix: 16) {
         let parts = [16, 8, 0].map { CGFloat((number >> $0) & 0xFF) / 255 }
         top = NSColor(red: parts[0], green: parts[1], blue: parts[2], alpha: 1)
-        bottom = NSColor(hue: top.hueComponent, saturation: top.saturationComponent, brightness: top.brightnessComponent * 0.6, alpha: 1)
+        // White stays plain.
+        bottom = hex == "#ffffff" ? top : NSColor(hue: top.hueComponent, saturation: top.saturationComponent, brightness: top.brightnessComponent * 0.6, alpha: 1)
     }
     return NSGradient(starting: bottom, ending: top)!
 }
@@ -168,6 +170,10 @@ func keepPicture(_ original: URL, _ result: URL) {
 let arguments = CommandLine.arguments
 if arguments.count == 4, arguments[1] == "--picture" {
     keepPicture(URL(fileURLWithPath: arguments[2]), URL(fileURLWithPath: arguments[3]))
+    exit(0)
+}
+if arguments.count == 3, arguments[1] == "--covers" {
+    print(Picture(contentsOf: URL(fileURLWithPath: arguments[2]))?.isFull == true ? "yes" : "no")
     exit(0)
 }
 guard arguments.count == 5, let icon = try? JSONDecoder().decode(Settings.self, from: Data(arguments[2].utf8)) else {
