@@ -14,7 +14,7 @@ It builds Beeper Nishly on your Mac: a separate copy of Beeper Nightly with the 
 
 ## Added features
 
-<img src="./features.svg" alt="Slides showing some of the added features: text and photos sent as one message, marking a chat unread from any message, copying several messages, finding your own chat, your own colors, and free app icons" width="100%">
+<picture><source media="(prefers-color-scheme: dark)" srcset="./features-dark.svg"><img src="./features-light.svg" alt="Pictures of the app, with made-up chats, showing some of the added features: text and photos sent as one message, marking a chat unread from any message, copying several messages, finding your own chat, your own colors, and free app icons" width="100%"></picture>
 
 ### iMessage
 
@@ -66,6 +66,7 @@ Most of this is new, so expect a few rough edges.
 | Your own colors | [`scripts/beeper_fork_themes.py`](../scripts/beeper_fork_themes.py) |
 | App name and icon | [`scripts/beeper_fork_identity.py`](../scripts/beeper_fork_identity.py), [`scripts/beeper-fork-icon.swift`](../scripts/beeper-fork-icon.swift) |
 | Building and updating the copy | [`scripts/beeper-fork`](../scripts/beeper-fork) |
+| Taking the pictures above, with made-up chats | [`scripts/readme-pictures`](../scripts/readme-pictures/take.mjs) |
 
 [See every change on GitHub](https://github.com/beeper/platform-imessage/compare/main...nishu-builder:platform-imessage:main). This repo doesn't include the Beeper app.
 
